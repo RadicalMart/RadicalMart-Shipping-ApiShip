@@ -132,6 +132,20 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 	protected null|bool $_isRadicalMart3 = null;
 
 	/**
+	 * Returns an array of events radicalmart will listen in callback.
+	 *
+	 * @return string[]
+	 *
+	 * @since __DEPLOY_VERSION__
+	 */
+	public static function getRadicalMartCallbacks(): array
+	{
+		return [
+			'callback' => 'apiCallback'
+		];
+	}
+
+	/**
 	 * Returns an array of events this subscriber will listen to.
 	 *
 	 * @return  array
@@ -165,7 +179,7 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 			'onRadicalMartGetAdministratorCommands' => 'onRadicalMartGetAdministratorCommands',
 			'onRadicalMartRegisterCLICommands'      => 'onRadicalMartRegisterCLICommands',
 			'onAjaxApiship'                         => 'onAjax',
-			'callback'                              => 'apiCallback',
+			'apiCallback'                           => 'apiCallback',
 
 			'onRadicalMartRetailCRMExportShippingMethodData' => 'onRadicalMartRetailCRMExportShippingMethodData',
 			'onRadicalMartRetailCRMExportOrderData'          => 'onRadicalMartRetailCRMExportOrderData'
