@@ -1,6 +1,6 @@
 {
 	"name": "plg_radicalmart_shipping_apiship",
-	"version": "1.0.3",
+	"version": "1.0.4-dev",
 	"description": "ApiShip shipping methods plugin",
 	"private": true,
 	"scripts": {
