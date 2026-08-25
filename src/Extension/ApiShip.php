@@ -3267,6 +3267,10 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 		if ($pickup_type === 2)
 		{
 			$requestData['pointInId'] = (int) $senderParams['point'];
+			if (!empty($senderParams['city']))
+			{
+				$requestData['from'] = ['city' => $senderParams['city']];
+			}
 		}
 		else
 		{
