@@ -3641,11 +3641,7 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 
 		foreach (['weight', 'width', 'height', 'length'] as $key)
 		{
-			$value = (int) round(NumberHelper::floatClean($product->shipping->get($key, 0)));
-			if (empty($value))
-			{
-				throw new \Exception('product_shipping_not_available', 500);
-			}
+			$value = NumberHelper::floatClean($product->shipping->get($key, 0));
 
 			if ($key === 'weight' && $weight_unit === 'kg')
 			{
@@ -3654,6 +3650,11 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 			elseif ($key !== 'weight' && $dimensions_units !== 'cm')
 			{
 				$value = ($dimensions_units === 'mm') ? $value / 10 : $value * 100;
+			}
+
+			if ($value <= 0)
+			{
+				throw new \Exception('product_shipping_not_available', 500);
 			}
 
 			$item[$key] = $value;
