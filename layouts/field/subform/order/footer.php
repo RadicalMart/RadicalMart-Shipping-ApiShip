@@ -17,7 +17,7 @@ use Joomla\CMS\Language\Text;
 <div class="d-flex">
 	<div radicalmart-shipping-apiship-order="actions" style="display: none">
 		<button type="button" class="btn btn-success"
-				onclick="window.RadicalMartShippingApiShipAdministratorOrder().setValues(false);">
+				onclick="window.RadicalMartShippingApiShipAdministratorOrder.setValues(false);">
 			<?php echo Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ORDER_BUTTON_APPLY'); ?>
 		</button>
 	</div>

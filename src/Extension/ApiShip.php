@@ -32,6 +32,7 @@ use Joomla\Component\RadicalMart\Administrator\Helper\CommandsHelper;
 use Joomla\Component\RadicalMart\Administrator\Helper\NumberHelper;
 use Joomla\Component\RadicalMart\Administrator\Helper\ParamsHelper;
 use Joomla\Component\RadicalMart\Administrator\Helper\PermissionsHelper;
+use Joomla\Component\RadicalMart\Administrator\Helper\PluginsHelper;
 use Joomla\Component\RadicalMart\Administrator\Helper\PriceHelper;
 use Joomla\Component\RadicalMart\Administrator\Helper\UserHelper;
 use Joomla\Component\RadicalMart\Administrator\Model\CommandsModel;
@@ -230,6 +231,7 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 		$pointFields   = [
 			'points_map_key',
 			'points_files',
+			'points_files_limit'
 		];
 		$addressFields = [
 			'field_country',
@@ -1378,18 +1380,17 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 		$result['filters']['cod'] = ((int) $params->get('recipient_payment', 0) === 1
 			|| $this->isCodPayment($params, (!empty($order->payment)) ? $order->payment : false));
 
-		$package_items = [];
-		foreach ($order->products as $product)
+		$places                      = $this->getOrderPlaces('plg_radicalmart_shipping_apiship.points', $order->products, $params);
+		$result['filters']['places'] = [];
+		foreach ($places as $place)
 		{
-			$item = [];
-			$this->setPlaceItemDimensions($item, $product);
-
-			for ($i = 1; $i <= $product->order['quantity']; $i++)
-			{
-				$package_items[] = $item;
-			}
+			$result['filters']['places'][] = [
+				'length' => $place['length'],
+				'width'  => $place['width'],
+				'height' => $place['height'],
+				'weight' => $place['weight']
+			];
 		}
-		$result['filters']['package'] = ApiShipHelper::buildPackageByMinSide($package_items);
 
 		return $result;
 	}
@@ -2178,10 +2179,7 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 				'phone'       => $contacts->get('phone'),
 				'email'       => $contacts->get('email'),
 			],
-			'places'    => [0 => [
-				'weight' => 0,
-				'items'  => []
-			]],
+			'places'    => [],
 		];
 
 		if ($pickup_type === 2)
@@ -2228,31 +2226,45 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 			$requestData['cost']['isDeliveryPayedByRecipient'] = 1;
 		}
 
-		foreach ($order->products as $product)
+		$places = $this->getOrderPlaces('plg_radicalmart_shipping_apiship.order', $order->products, $params);
+		foreach ($places as $place)
 		{
-			$item = [
-				'description'  => $product->title,
-				'quantity'     => $product->order['quantity'],
-				'assessedCost' => $product->order['sum_final']
+			$apiPlace = [
+				'placeNumber' => (string) (count($requestData['places']) + 1),
+				'length'      => $place['length'],
+				'width'       => $place['width'],
+				'height'      => $place['height'],
+				'weight'      => $place['weight'],
+				'items'       => []
 			];
-			if (!empty($product->code))
+			foreach ($place['items'] as $item)
 			{
-				$item['articul'] = $product->code;
+				$apiItem = [
+					'description'  => $item['product_title'],
+					'quantity'     => $item['quantity'],
+					'assessedCost' => $item['price'],
+					'weight'       => $item['weight'],
+					'length'       => $item['length'],
+					'width'        => $item['width'],
+					'height'       => $item['height']
+				];
+				if (!empty($item['product_code']))
+				{
+					$apiItem['articul'] = $item['product_code'];
+				}
+				if ($cod_payment)
+				{
+					$apiItem['cost'] = $item['price'];
+				}
+
+				$apiPlace['items'][]                 = $apiItem;
+				$requestData['cost']['assessedCost'] += $item['sum'];
 			}
 
-			if ($cod_payment)
-			{
-				$item['cost'] = $product->order['sum_final'];
-			}
-
-			$this->setPlaceItemDimensions($item, $product);
-
-			$requestData['places'][0]['items'][] = $item;
-
-			$requestData['places'][0]['weight']  += $item['weight'] * $product->order['quantity'];
-			$requestData['order']['weight']      += $item['weight'] * $product->order['quantity'];
-			$requestData['cost']['assessedCost'] += $item['assessedCost'];
+			$requestData['places'][]        = $apiPlace;
+			$requestData['order']['weight'] += $place['weight'];
 		}
+		$requestData['cost']['assessedCost'] = round($requestData['cost']['assessedCost'], 2);
 
 		$log = false;
 		if ((int) $params->get('logs', 0) === 1)
@@ -2260,7 +2272,7 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 			$log = $method_id . '.apiship.order.create';
 		}
 
-		// Add pickupDate for specifick providers
+		// Add pickupDate for specific providers
 		if ($provider === 'dpd')
 		{
 			$requestData['order']['pickupDate'] = (new Date())->format('Y-m-d');
@@ -3199,23 +3211,21 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 			'places'  => [],
 			'codCost' => 0,
 		];
-		foreach ($products as $product)
+		$places      = $this->getOrderPlaces('plg_radicalmart_shipping_apiship.tariffs', $products, $params);
+		foreach ($places as $place)
 		{
-			$item = [];
-			$this->setPlaceItemDimensions($item, $product);
-
-			for ($i = 1; $i <= $product->order['quantity']; $i++)
+			$requestData['places'][] = [
+				'length' => $place['length'],
+				'width'  => $place['width'],
+				'height' => $place['height'],
+				'weight' => $place['weight']
+			];
+			foreach ($place['items'] as $item)
 			{
-				$requestData['places'][] = $item;
+				$requestData['codCost'] += $item['sum'];
 			}
-
-			$requestData['codCost'] += $product->order['sum_final'];
 		}
-
-		if (count($requestData['places']) === 0)
-		{
-			throw new \Exception('places_not_found');
-		}
+		$requestData['codCost'] = round($requestData['codCost'], 2);
 
 		if ($delivery_type === 2)
 		{
@@ -3620,45 +3630,163 @@ class ApiShip extends CMSPlugin implements SubscriberInterface
 	}
 
 	/**
-	 * Method to set place item dimensions.
+	 * Prepare order items and arrange them into shipping places.
 	 *
-	 * @param   array   $item     Modified shipping place item.
-	 * @param   object  $product  Order product data.
+	 *
+	 * @param   string    $context   Caller context.
+	 * @param   array     $products  Order products.
+	 * @param   Registry  $params    Shipping method parameters.
 	 *
 	 * @throws \Exception
 	 *
-	 * @since  1.0.0
+	 * @return array<array{length: float, width: float, height: float, weight: float, items: array}>
+	 *
+	 * @since
 	 */
-	public function setPlaceItemDimensions(array &$item, object $product): void
+	public function getOrderPlaces(string $context, array $products, Registry $params): array
 	{
-		if ((int) $product->shipping->get('enable', 1) === 0)
+		$items = [];
+		foreach ($products as $product_key => $product)
 		{
-			throw new \Exception('product_shipping_not_available', 500);
-		}
+			$item = [
+				'product_id'    => $product->id,
+				'product_key'   => $product_key,
+				'product_title' => $product->title,
+				'product_code'  => $product->code ?? '',
+				'price'         => $product->order['final'],
+				'quantity'      => $product->order['quantity'],
+				'sum'           => $product->order['sum_final'],
+			];
 
-		$weight_unit      = $product->shipping->get('weight_unit', 'g');
-		$dimensions_units = $product->shipping->get('dimensions_units', 'cm');
-
-		foreach (['weight', 'width', 'height', 'length'] as $key)
-		{
-			$value = NumberHelper::floatClean($product->shipping->get($key, 0));
-
-			if ($key === 'weight' && $weight_unit === 'kg')
-			{
-				$value = $value * 1000;
-			}
-			elseif ($key !== 'weight' && $dimensions_units !== 'cm')
-			{
-				$value = ($dimensions_units === 'mm') ? $value / 10 : $value * 100;
-			}
-
-			if ($value <= 0)
+			if ((int) $product->shipping->get('enable', 1) === 0)
 			{
 				throw new \Exception('product_shipping_not_available', 500);
 			}
 
-			$item[$key] = $value;
+			$weight_unit      = $product->shipping->get('weight_unit', 'g');
+			$dimensions_units = $product->shipping->get('dimensions_units', 'cm');
+			foreach (['weight', 'width', 'height', 'length'] as $key)
+			{
+				$value = NumberHelper::floatClean($product->shipping->get($key, 0));
+				if ($key === 'weight' && $weight_unit === 'kg')
+				{
+					$value = $value * 1000;
+				}
+				elseif ($key !== 'weight' && $dimensions_units !== 'cm')
+				{
+					$value = ($dimensions_units === 'mm') ? $value / 10 : $value * 100;
+				}
+
+				if ($value <= 0)
+				{
+					throw new \Exception('product_shipping_not_available', 500);
+				}
+
+				$item[$key] = $value;
+			}
+			if ($item['quantity'] <= 0)
+			{
+				throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_QUANTITY'), 400);
+			}
+
+			$items[$product_key] = $item;
 		}
+
+		if (empty($items))
+		{
+			throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_NOT_FOUND'), 400);
+		}
+
+		$places_type = $params->get('places_type', 'per_item');
+		if ($places_type === 'per_item')
+		{
+			$places = [];
+			foreach ($items as $item)
+			{
+				$quantity = $item['quantity'];
+				if (floor($quantity) != $quantity)
+				{
+					throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_PER_ITEM_QUANTITY'), 400);
+				}
+
+				$item['quantity'] = 1;
+				$item['sum']      = $item['price'];
+				for ($i = 0; $i < $quantity; $i++)
+				{
+					$places[] = [
+						'length' => $item['length'],
+						'width'  => $item['width'],
+						'height' => $item['height'],
+						'weight' => $item['weight'],
+						'items'  => [$item]
+					];
+				}
+			}
+
+			return $places;
+		}
+
+		if ($places_type === 'fixed_box')
+		{
+			$place = [];
+			foreach (['length', 'width', 'height'] as $key)
+			{
+				$value = NumberHelper::floatClean($params->get('places_fixed_box_' . $key, 0));
+				if ($value <= 0)
+				{
+					throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_FIXED_BOX_DIMENSIONS'), 400);
+				}
+
+				$place[$key] = $value;
+			}
+
+			$place['weight'] = NumberHelper::floatClean($params->get('places_fixed_box_weight', 0));
+			if ($place['weight'] < 0)
+			{
+				throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_FIXED_BOX_WEIGHT'), 400);
+			}
+			foreach ($items as $item)
+			{
+				$place['weight'] += $item['weight'] * $item['quantity'];
+			}
+			$place['items'] = $items;
+
+			return [$place];
+		}
+
+		if ($places_type === 'auto_size')
+		{
+			$package = ApiShipHelper::buildPackageByMinSide($items);
+
+			return [[
+				'length' => $package['sizeC'],
+				'width'  => $package['sizeB'],
+				'height' => $package['sizeA'],
+				'weight' => $package['weight'],
+				'items'  => $items
+			]];
+		}
+
+		if ($places_type === 'plugin')
+		{
+			$group = $params->get('places_plugin_group', '');
+			$name  = $params->get('places_plugin_name', '');
+			$event = $params->get('places_plugin_event', '');
+			if (empty($group) || empty($name) || empty($event))
+			{
+				throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_PLUGIN'), 400);
+			}
+
+			$places = PluginsHelper::triggerPlugin($group, $name, $event, [$context, $items, $params]);
+			if (!is_array($places) || empty($places))
+			{
+				throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_PLUGIN_RESULT'), 500);
+			}
+
+			return $places;
+		}
+
+		throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_PLACES_TYPE'), 400);
 	}
 
 	/**

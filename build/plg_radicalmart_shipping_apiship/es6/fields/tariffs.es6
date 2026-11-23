@@ -10,104 +10,115 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-class RadicalMartShippingApiShipFieldTariffs extends JoomlaAjaxUtil {
-	constructor(container) {
-		super('RadicalMartShippingApiShipFieldTariffs');
+class RadicalMartShippingApiShipFieldTariffs {
+	initialize = false;
 
-		let id = container.getAttribute('id'),
-			options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.tariffs'),
-			controller = (options) ? options.controller : false,
-			form = container.closest('form'),
-			fieldOptions = Joomla.getOptions(id);
-
-		if (!options || !controller || !form || !fieldOptions) {
+	initialization(el_container) {
+		if (this.initialize) {
 			return;
 		}
 
-		this.id = id;
 		this.attribute = 'radicalmart-shipping-apiship-field-tariffs';
-		this.name = container.getAttribute('data-name');
-		this.controller = controller;
-		this.context = fieldOptions.context;
+		this.el_container = el_container;
+		this.id = el_container.id;
+		this.el_form = el_container.closest('form');
+		this.messages = new MessagesService({
+			prefix: 'ApiShip',
+			owner: this,
+			error: ElementsUtil.getElementByAttribute(this.attribute, 'error', el_container),
+			loading: ElementsUtil.getElementByAttribute(this.attribute, 'loading', el_container)
+		});
 
-		this.form = form;
-		this.error = ElementsUtils.getElementByAttribute(this.attribute, 'error', container);
-		this.loading = ElementsUtils.getElementByAttribute(this.attribute, 'loading', container);
-		this.list = ElementsUtils.getElementByAttribute(this.attribute, 'list', container);
-		this.fieldId = ElementsUtils.getElementByAttribute(this.attribute, 'input_id', container);
-		this.fieldName = ElementsUtils.getElementByAttribute(this.attribute, 'input_name', container);
-		this.fieldCost = ElementsUtils.getElementByAttribute(this.attribute, 'input_cost', container);
-		this.fieldHash = ElementsUtils.getElementByAttribute(this.attribute, 'input_hash', container);
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.tariffs'),
+			fieldOptions = Joomla.getOptions(this.id);
+		if (!options?.controller || !this.el_form || !fieldOptions) {
+			return;
+		}
+
+		try {
+			this.ajax = new JoomlaAjax(options.controller);
+			this.context = fieldOptions.context;
+			this.el_list = ElementsUtil.getElementByAttribute(this.attribute, 'list', el_container);
+			this.el_field_id = ElementsUtil.getElementByAttribute(this.attribute, 'input_id', el_container);
+			this.el_field_name = ElementsUtil.getElementByAttribute(this.attribute, 'input_name', el_container);
+			this.el_field_cost = ElementsUtil.getElementByAttribute(this.attribute, 'input_cost', el_container);
+			this.el_field_hash = ElementsUtil.getElementByAttribute(this.attribute, 'input_hash', el_container);
+
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipFieldTariffsAfterInitialization',
+				{instance: this}, el_container, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
+		}
 	}
 
-	loadList() {
-		if (this.loading) {
-			this.loading.style.display = '';
+	async loadList() {
+		if (!this.initialize) {
+			return null;
 		}
-		if (this.error) {
-			this.error.style.display = 'none';
-		}
-		return new Promise((resolve, reject) => {
-			let formData = new FormData(this.form);
+
+		this.messages.clean();
+		this.messages.loading();
+
+		try {
+			let formData = new FormData(this.el_form);
 			formData.set('field_id', this.id);
 			formData.set('field_context', this.context);
-			this.sendAjax('loadTariffs', formData, true).then((response) => {
-				if (this.loading) {
-					this.loading.style.display = 'none';
-				}
-				this.list.innerHTML = response.html;
-				this.fieldHash.value = response.hash;
 
-				ElementsUtils.getElementsByAttribute(this.attribute, 'input_tariff', this.list)
-					.forEach((input) => {
-						input.addEventListener('change', () => {
-							this.setFieldValue();
-						})
+			let response = await this.ajax.sendAjax('loadTariffs', formData);
+			this.el_list.innerHTML = response.html;
+			this.el_field_hash.value = response.hash;
+
+			ElementsUtil.getElementsByAttribute(this.attribute, 'input_tariff', this.el_list)
+				.forEach((el_input) => {
+					el_input.addEventListener('change', () => {
+						this.setFieldValue();
 					});
-				if (response.value) {
-					this.setFieldValue();
-				}
-
-				resolve(response);
-			}).catch((e) => {
-				let error = (e.message) ? e.message : 'RadicalMartShippingApiShipFieldTariffs - AJAX Error';
-				if (this.loading) {
-					this.loading.style.display = 'none';
-				}
-				if (this.error) {
-					this.error.style.display = '';
-					this.error.innerHTML = error;
-				}
-				this.list.innerHTML = '';
+				});
+			if (response.value) {
 				this.setFieldValue();
-				console.error(error);
-				reject(error);
-			})
-		});
+			}
+
+			return response;
+		} catch (error) {
+			this.el_list.innerHTML = '';
+			this.setFieldValue();
+			this.messages.error(error);
+
+			return null;
+		} finally {
+			this.messages.loading(false);
+		}
 	}
 
 	setFieldValue() {
-		let find = false;
-		ElementsUtils.getElementsByAttribute(this.attribute, 'input_tariff', this.list)
-			.forEach((input) => {
-				if (input.checked || input.getAttribute('checked')) {
-					find = input;
+		let el_selected = null;
+		ElementsUtil.getElementsByAttribute(this.attribute, 'input_tariff', this.el_list)
+			.forEach((el_input) => {
+				if (el_input.checked) {
+					el_selected = el_input;
 				}
 			});
 
-		this.fieldName.value = (find) ? find.getAttribute('data-tariff_name') : '';
-		this.fieldCost.value = (find) ? find.getAttribute('data-tariff_cost') : '';
-		this.fieldId.value = (find) ? find.value : '';
-		this.fieldId.dispatchEvent(new Event('change'));
+		this.el_field_name.value = (el_selected) ? el_selected.getAttribute('data-tariff_name') : '';
+		this.el_field_cost.value = (el_selected) ? el_selected.getAttribute('data-tariff_cost') : '';
+		this.el_field_id.value = (el_selected) ? el_selected.value : '';
+		this.el_field_id.dispatchEvent(new Event('change'));
 	}
 }
 
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-field-tariffs', 'container')
-		.forEach((container) => {
-			container.FieldClass = new RadicalMartShippingApiShipFieldTariffs(container);
-		});
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-field-tariffs', 'container'),
+		RadicalMartShippingApiShipFieldTariffs
+	).forEach((item) => {
+		item.instance.initialization(item.target);
+	});
 });

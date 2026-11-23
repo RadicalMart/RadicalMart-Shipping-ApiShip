@@ -10,143 +10,112 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-class RadicalMartShippingApiShipFieldPointsFiles extends JoomlaAjaxUtil {
-	constructor(container) {
-		super('RadicalMartShippingApiShipFieldPointsFiles');
-		let id = container.getAttribute('id'),
-			shipping = parseInt(container.getAttribute('data-shipping')),
-			options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.points.files');
-		if (!shipping || !options || !options.controller) {
+class RadicalMartShippingApiShipFieldPointsFiles {
+	initialize = false;
+
+	initialization(el_container) {
+		if (this.initialize) {
 			return;
 		}
 
-		this.id = id;
-		this.shipping = shipping;
 		this.attribute = 'radicalmart-shipping-apiship-field-points-files';
-		this.container = container;
-		this.options = options;
-		this.controller = options.controller;
-		this.offset = 0;
-		this.total = 0;
+		this.el_container = el_container;
+		this.shipping = parseInt(el_container.getAttribute('data-shipping'), 10);
+		this.messages = new MessagesService({
+			prefix: 'ApiShip',
+			owner: this,
+			error: ElementsUtil.getElementByAttribute(this.attribute, 'error', el_container),
+			loading: ElementsUtil.getElementByAttribute(this.attribute, 'loading', el_container)
+		});
 
-		this.loading = ElementsUtils.getElementByAttribute(this.attribute, 'loading', this.container);
-		this.result = ElementsUtils.getElementByAttribute(this.attribute, 'result', this.container);
-		this.error = ElementsUtils.getElementByAttribute(this.attribute, 'error', this.container);
-		this.button = ElementsUtils.getElementByAttribute(this.attribute, 'reset', this.container);
-		if (this.button) {
-			this.button.addEventListener('click', (event) => {
-				event.preventDefault();
-				this.resetCache().then();
-			});
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.points.files');
+		if (!this.shipping || !options?.controller) {
+			return;
+		}
+
+		try {
+			this.ajax = new JoomlaAjax(options.controller);
+			this.el_result = ElementsUtil.getElementByAttribute(this.attribute, 'result', el_container);
+			this.el_button = ElementsUtil.getElementByAttribute(this.attribute, 'reset', el_container);
+			if (this.el_button) {
+				this.el_button.addEventListener('click', (event) => {
+					event.preventDefault();
+					this.resetCache().then();
+				});
+			}
+
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipFieldPointsFilesAfterInitialization',
+				{instance: this}, el_container, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
 		}
 	}
 
 	async resetCache() {
-		if (this.loading) {
-			this.loading.style.display = '';
+		this.messages.clean();
+		this.messages.loading();
+		if (this.el_result) {
+			this.el_result.innerHTML = '';
 		}
-		if (this.error) {
-			this.error.style.display = 'none';
+		if (this.el_button) {
+			this.el_button.setAttribute('disabled', '');
 		}
-		if (this.result) {
-			this.result.innerHTML = '';
-		}
+
 		try {
-			await this.removeOldData();
+			await this.ajax.sendAjax('PointsFilesRemoveData', {shipping: this.shipping});
 			await this.createCache();
-		} catch (e) {
-		}
-		if (this.loading) {
-			this.loading.style.display = 'none';
-		}
-	}
-
-	removeOldData() {
-		return new Promise((resolve, reject) => {
-			this.sendAjax('PointsFilesRemoveData', {
-				'shipping': this.shipping,
-			}, true).then((response) => {
-				resolve(response);
-			}).catch((e) => {
-				this.displayError(e.message);
-				reject();
-			})
-		});
-	}
-
-	createCache() {
-		return new Promise((resolve, reject) => {
-			let ajaxData = {
-				shipping: this.shipping,
-				offset: 0,
-				action: 'start'
-			};
-
-			this.sendAjax('PointsFilesCreateCache', ajaxData, true).then((totals) => {
-				if (!totals.offsets || totals.offsets.length === 0) {
-					resolve();
-					return;
-				}
-
-				let promises = totals.offsets.map((offset) => {
-					let adviseData = {...ajaxData, action: 'advise', offset};
-					return this.sendAjax('PointsFilesCreateCache', adviseData, true);
-				});
-
-				Promise.allSettled(promises).then((results) => {
-					let successful = results.filter(r => r.status === 'fulfilled'),
-						failed = results.filter(r => r.status === 'rejected');
-					if (failed.length > 0) {
-						let errors = [];
-						failed.forEach((r, i) => {
-							errors.push(r.reason);
-						});
-						this.displayError(errors.join('<br>'))
-					}
-					if (successful.length > 0) {
-						let totalData = {...ajaxData, action: 'final'};
-						this.sendAjax('PointsFilesCreateCache', totalData, true).then((message) => {
-							if (this.result) {
-								this.result.innerHTML = message;
-							}
-							resolve();
-						}).catch((err) => {
-							this.displayError(err.message);
-							reject(err);
-						});
-					} else {
-						reject();
-					}
-				});
-			}).catch((e) => {
-				this.displayError(e.message);
-				reject(e);
-			});
-		});
-	}
-
-	displayError(message = null) {
-		if (this.loading) {
-			this.loading.style.display = 'none';
-		}
-		if (this.error) {
-			if (!message) {
-				message = 'Unknown Ajax Error'
+		} catch (error) {
+			this.messages.error(error);
+		} finally {
+			this.messages.loading(false);
+			if (this.el_button) {
+				this.el_button.removeAttribute('disabled');
 			}
-			this.error.innerHTML = message;
-			this.error.style.display = '';
 		}
 	}
 
+	async createCache() {
+		let data = {shipping: this.shipping, offset: 0, action: 'start'};
+		/** @type {{offsets: number[], total_files: number, total_points: number}} */
+		let totals = await this.ajax.sendAjax('PointsFilesCreateCache', data);
+		if (!totals.offsets || totals.offsets.length === 0) {
+			return;
+		}
+
+		let results = await Promise.allSettled(totals.offsets.map((offset) => {
+				return this.ajax.sendAjax('PointsFilesCreateCache', {...data, action: 'advise', offset});
+			})),
+			failed = results.filter((result) => result.status === 'rejected'),
+			successful = results.filter((result) => result.status === 'fulfilled');
+
+		if (failed.length > 0) {
+			this.messages.error(failed.map((result) => result.reason.message).join('\n'));
+		}
+		if (successful.length === 0) {
+			return;
+		}
+
+		/** @type {string} */
+		let message = await this.ajax.sendAjax('PointsFilesCreateCache', {...data, action: 'final'});
+		if (this.el_result) {
+			this.el_result.innerHTML = message;
+		}
+	}
 }
 
-
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-field-points-files', 'container')
-		.forEach((container) => {
-			container.FieldClass = new RadicalMartShippingApiShipFieldPointsFiles(container);
-		});
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-field-points-files', 'container'),
+		RadicalMartShippingApiShipFieldPointsFiles
+	).forEach((item) => {
+		item.instance.initialization(item.target);
+	});
 });

@@ -10,196 +10,174 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-class RadicalMartShippingApiShipFieldAddresses extends JoomlaAjaxUtil {
-	constructor(container) {
-		super('RadicalMartShippingApiShipFieldAddresses');
+class RadicalMartShippingApiShipFieldAddresses {
+	initialize = false;
 
-		let id = container.getAttribute('id'), options = Joomla.getOptions(id),
-			coreOptions = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.addresses'),
-			controller = (coreOptions) ? coreOptions.controller : false;
-
-		if (!options || !controller) {
+	initialization(el_container) {
+		if (this.initialize) {
 			return;
 		}
 
-		this.id = id;
 		this.attribute = 'radicalmart-shipping-apiship-field-addresses';
-		this.container = container;
-		this.options = options;
-		this.controller = controller;
+		this.el_container = el_container;
+		this.options = Joomla.getOptions(el_container.id);
+		this.messages = new MessagesService({
+			prefix: 'ApiShip',
+			owner: this,
+			error: ElementsUtil.getElementByAttribute(this.attribute, 'error', el_container),
+			loading: ElementsUtil.getElementByAttribute(this.attribute, 'loading', el_container)
+		});
 
-		this.shipping = (options.shipping) ? options.shipping : 0;
-		this.addresses = (options.addresses) ? options.addresses : {};
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.addresses');
+		if (!this.options || !options?.controller) {
+			return;
+		}
 
-		this.addressesKeys = Object.keys(this.addresses);
-		this.selected = (options.selected) ? options.selected : false;
+		try {
+			this.ajax = new JoomlaAjax(options.controller);
+			this.shipping = this.options.shipping || 0;
+			this.el_field_string = /** @type {HTMLInputElement} */ (
+				ElementsUtil.getElementByAttribute(this.attribute, 'input_string', el_container));
+			this.el_fields = ElementsUtil.getElementsByAttribute(this.attribute, 'input_', el_container, '*=');
+			this.el_validate_buttons = ElementsUtil.getElementsByAttribute(this.attribute, 'validate_button', el_container);
 
-		this.error = ElementsUtils.getElementByAttribute(this.attribute, 'error', container);
-		this.loading = ElementsUtils.getElementByAttribute(this.attribute, 'loading', container);
-		this.selects = ElementsUtils.getElementsByAttribute(this.attribute, 'address', container);
-		this.fieldSting = ElementsUtils.getElementByAttribute(this.attribute, 'input_string', container);
-		this.fields = ElementsUtils.getElementsByAttribute(this.attribute, 'input_', container, '*=');
-		this.validateButtons = ElementsUtils.getElementsByAttribute(this.attribute, 'validate_button', container);
-
-		this.initialize();
-	}
-
-	initialize() {
-		this.select((this.selected) ? this.selected : this.addressesKeys[0]);
-		this.selects.forEach((button) => {
-			button.addEventListener('click', (event) => {
-				event.preventDefault();
-				this.select(button.getAttribute('data-value'));
+			this.addresses = this.options.addresses;
+			this.el_selects = ElementsUtil.getElementsByAttribute(this.attribute, 'address', el_container);
+			this.select(this.options.selected || Object.keys(this.addresses)[0]);
+			this.el_selects.forEach((el_button) => {
+				el_button.addEventListener('click', (event) => {
+					event.preventDefault();
+					this.select(el_button.getAttribute('data-value'));
+				});
 			});
-		})
-		this.validateButtons.forEach((button) => {
-			button.addEventListener('click', (event) => {
-				event.preventDefault();
-				this.validate().then();
-			})
-		});
-		if (this.fieldSting.value && this.fieldSting.value !== '') {
-			this.validate().then()
-		}
-		this.fields.forEach((field) => {
-			field.addEventListener('focus', () => {
-				this.userChange(field);
-			})
-		});
-	}
 
-	userChange(field) {
-		if (field) {
-			field.classList.remove('invalid');
-			field.classList.remove('uk-form-danger');
+			this.el_validate_buttons.forEach((el_button) => {
+				el_button.addEventListener('click', (event) => {
+					event.preventDefault();
+					this.validate().then();
+				});
+			});
+			this.el_fields.forEach((el_field) => {
+				el_field.addEventListener('focus', () => {
+					this.userChange(el_field);
+				});
+			});
+
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipFieldAddressesAfterInitialization',
+				{instance: this}, el_container, this.constructor.name);
+
+			if (this.el_field_string.value) {
+				this.validate().then();
+			}
+		} catch (error) {
+			this.messages.error(error);
 		}
-		this.fieldSting.value = '';
-		this.toggleValidateButtons();
 	}
 
 	select(id) {
-		this.selects.forEach((button) => {
-			if (button.getAttribute('data-value') === id) {
-				button.classList.add('active');
-				button.classList.add('uk-active');
-			} else {
-				button.classList.remove('active');
-				button.classList.remove('uk-active');
-			}
-		})
+		this.el_selects.forEach((el_button) => {
+			let active = el_button.getAttribute('data-value') === String(id);
+			el_button.classList.toggle('active', active);
+			el_button.classList.toggle('uk-active', active);
+		});
 
-		let address = (this.addresses[id]) ? this.addresses[id] : false;
-		if (!address) {
-			address = this.addresses['new'];
-		}
-
-		address['string'] = '';
+		let address = this.addresses[id] || this.addresses['new'];
 		Object.keys(address).forEach((key) => {
-			let value = address[key],
-				field = ElementsUtils.getElementByAttribute(this.attribute, 'input_' + key, this.container);
-			if (field && field.value !== value) {
-				field.value = value;
+			let el_field = ElementsUtil.getElementByAttribute(this.attribute, 'input_' + key, this.el_container);
+			if (el_field) {
+				el_field.value = address[key];
 			}
 		});
-		this.fieldSting.value = '';
-		this.fieldSting.dispatchEvent(new Event('change'));
-
-		this.fields.forEach((field) => {
-			field.classList.remove('invalid');
-			field.classList.remove('uk-form-danger');
+		this.el_field_string.value = '';
+		this.el_field_string.dispatchEvent(new Event('change'));
+		this.el_fields.forEach((el_field) => {
+			el_field.classList.remove('invalid', 'uk-form-danger');
 		});
-
-		if (this.error) {
-			this.error.style.display = 'none';
-		}
-
+		this.messages.clean();
 		this.userChange();
 	}
 
-	validate() {
+	async validate() {
+		this.messages.clean();
+		this.messages.loading();
 
-		return new Promise(() => {
-			let formData = new FormData();
-			formData.set('shipping', this.shipping);
-
-			this.fields.forEach((field) => {
-				formData.set(field.getAttribute('data-validate-key'), field.value);
-				field.classList.remove('invalid');
-				field.classList.remove('uk-form-danger');
-			});
-			if (this.loading) {
-				this.loading.style.display = '';
-			}
-			if (this.error) {
-				this.error.style.display = 'none';
-			}
-			this.sendAjax('validateAddress', formData, true).then((response) => {
-				if (this.loading) {
-					this.loading.style.display = 'none';
-				}
-				if (!response.valid) {
-					if (this.error) {
-						this.error.innerHTML = response.message;
-						this.error.style.display = '';
-					}
-					console.error(response.message);
-
-					response.empty_fields_keys.forEach((field_name) => {
-						let field = ElementsUtils.getElementByAttribute(
-							this.attribute, 'input_' + field_name, this.container);
-						if (field) {
-							field.classList.add('invalid');
-							field.classList.add('uk-form-danger');
-						}
-					});
-				}
-
-				Object.keys(response.values).forEach((field_name) => {
-					let field_value = response.values[field_name],
-						field = ElementsUtils.getElementByAttribute(
-							this.attribute, 'input_' + field_name, this.container);
-					if (field && field.value !== field_value) {
-						field.value = field_value;
-						field.dispatchEvent(new Event('change'));
-					}
-				})
-				this.toggleValidateButtons();
-			}).catch((e) => {
-				if (this.loading) {
-					this.loading.style.display = 'none';
-				}
-				if (e.message && this.error) {
-					this.error.innerHTML = e.message;
-					this.error.style.display = '';
-				}
-				console.error((e.message) ? e.message : 'AJAX ERROR')
-
-				this.fieldSting.value = '';
-				this.fieldSting.dispatchEvent(new Event('change'));
-				this.toggleValidateButtons();
-			})
+		let formData = new FormData();
+		formData.set('shipping', this.shipping);
+		this.el_fields.forEach((el_field) => {
+			formData.set(el_field.getAttribute('data-validate-key'), el_field.value);
+			el_field.classList.remove('invalid', 'uk-form-danger');
 		});
+
+		try {
+			let response = await this.ajax.sendAjax('validateAddress', formData);
+			if (!response.valid) {
+				this.messages.error(response.message);
+				response.empty_fields_keys.forEach((key) => {
+					let el_field = ElementsUtil.getElementByAttribute(
+						this.attribute, 'input_' + key, this.el_container);
+					if (el_field) {
+						el_field.classList.add('invalid', 'uk-form-danger');
+					}
+				});
+			}
+
+			Object.keys(response.values).forEach((key) => {
+				let value = response.values[key],
+					el_field = ElementsUtil.getElementByAttribute(
+						this.attribute, 'input_' + key, this.el_container);
+				if (el_field && el_field.value !== value) {
+					el_field.value = value;
+					el_field.dispatchEvent(new Event('change'));
+				}
+			});
+			this.toggleValidateButtons();
+
+			return response;
+		} catch (error) {
+			this.messages.error(error);
+			this.el_field_string.value = '';
+			this.el_field_string.dispatchEvent(new Event('change'));
+			this.toggleValidateButtons();
+
+			return null;
+		} finally {
+			this.messages.loading(false);
+		}
+	}
+
+	userChange(el_field = null) {
+		if (el_field) {
+			el_field.classList.remove('invalid', 'uk-form-danger');
+		}
+		this.el_field_string.value = '';
+		this.toggleValidateButtons();
 	}
 
 	toggleValidateButtons() {
-		let show = !(this.fieldSting.value && this.fieldSting.value !== '');
-		this.validateButtons.forEach((button) => {
-			button.style.display = (show) ? '' : 'none';
-		})
-		if (show) {
-			this.container.dispatchEvent(new Event('address_not_valid'));
-		} else {
-			this.container.dispatchEvent(new Event('address_valid'));
-		}
+		let show = !this.el_field_string.value;
+		this.el_validate_buttons.forEach((el_button) => {
+			el_button.style.display = (show) ? '' : 'none';
+		});
+
+		EventsUtil.triggerCustomEvent((show) ? 'address_not_valid' : 'address_valid',
+			{instance: this}, this.el_container, this.constructor.name);
 	}
+
 }
 
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-field-addresses', 'container')
-		.forEach((container) => {
-			container.FieldClass = new RadicalMartShippingApiShipFieldAddresses(container);
-		});
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-field-addresses', 'container'),
+		RadicalMartShippingApiShipFieldAddresses
+	).forEach((item) => {
+		item.instance.initialization(item.target);
+	});
 });

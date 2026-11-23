@@ -112,6 +112,9 @@ function webpackConfig(entry, publicPath, mode) {
 					test: /\.js(\?.*)?$/i,
 					parallel: true,
 					terserOptions: {
+						keep_classnames: true,
+						keep_fnames: true,
+
 						compress: {
 							pure_getters: true,
 							unsafe_comps: true,

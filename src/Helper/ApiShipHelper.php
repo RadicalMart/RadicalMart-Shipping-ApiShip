@@ -670,15 +670,29 @@ class ApiShipHelper
 	 */
 	protected static function parseResponse(Response $response): Registry
 	{
-		$body = $response->body;
-
-		$contents = (!empty($body)) ? new Registry($response->body) : false;
-		if ($response->code !== 200)
+		$code    = $response->getStatusCode();
+		$message = $response->getReasonPhrase();
+		$body    = trim((string) $response->getBody());
+		$data    = json_decode($body);
+		if (!is_object($data) && !is_array($data))
 		{
-			$message = ($contents) ? $contents->get('message')
-				: preg_replace('#^[0-9]*\s#', '', $response->headers['Status']);
+			if ($body !== '')
+			{
+				$message = $body;
+			}
+			elseif ($code === 200)
+			{
+				$message = Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_REQUEST');
+			}
 
-			if ($contents && !empty($contents->get('errors')))
+			throw new \Exception($message ?: Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_REQUEST'), $code);
+		}
+
+		$contents = new Registry($data);
+		if ($code !== 200)
+		{
+			$message = $contents->get('message') ?: $message;
+			if (!empty($contents->get('errors')))
 			{
 				foreach ($contents->get('errors') as $error)
 				{
@@ -686,14 +700,7 @@ class ApiShipHelper
 				}
 			}
 
-			$code = $response->code;
-
-			throw new \Exception($message, $code);
-		}
-
-		if (empty($contents))
-		{
-			throw new \Exception(Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_REQUEST'));
+			throw new \Exception($message ?: Text::_('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_REQUEST'), $code);
 		}
 
 		return $contents;
@@ -731,6 +738,7 @@ class ApiShipHelper
 	 * Method to build package sizes by min side.
 	 *
 	 * @param   array  $items  Package items data.
+	 *                         Quantity defaults to one when omitted.
 	 *
 	 * @return array Package sizes.
 	 *
@@ -744,18 +752,19 @@ class ApiShipHelper
 		$totalWeight = 0.0;
 		foreach ($items as $it)
 		{
-			$dims = [
+			$quantity = $it['quantity'] ?? 1;
+			$dims     = [
 				isset($it['width']) ? (float) $it['width'] : 0.0,
 				isset($it['height']) ? (float) $it['height'] : 0.0,
 				isset($it['length']) ? (float) $it['length'] : 0.0,
 			];
 			sort($dims, SORT_NUMERIC);
 
-			$sumMin += $dims[0];
+			$sumMin += $dims[0] * $quantity;
 			$maxMid = max($maxMid, $dims[1]);
 			$maxMax = max($maxMax, $dims[2]);
 
-			$totalWeight += isset($it['weight']) ? (float) $it['weight'] : 0.0;
+			$totalWeight += (isset($it['weight']) ? (float) $it['weight'] : 0.0) * $quantity;
 		}
 
 		return [

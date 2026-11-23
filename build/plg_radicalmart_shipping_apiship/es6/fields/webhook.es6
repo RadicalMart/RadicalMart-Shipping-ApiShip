@@ -10,77 +10,79 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
+class RadicalMartShippingApiShipFieldWebhook {
+	initialize = false;
 
-class RadicalMartShippingApiShipFieldWebhook extends JoomlaAjaxUtil {
-	constructor(container) {
-		super('RadicalMartShippingApiShipFieldWebhook');
-
-		let coreOptions = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.webhook'),
-			controller = (coreOptions) ? coreOptions.controller : false;
-
-
-		if (!controller) {
+	initialization(el_container) {
+		if (this.initialize) {
 			return;
 		}
 
 		this.attribute = 'radicalmart-shipping-apiship-field-webhook';
-		this.container = container;
-		this.controller = controller;
+		this.el_container = el_container;
+		this.messages = new MessagesService({prefix: 'ApiShip', owner: this});
 
-		this.button = ElementsUtils.getElementByAttribute(this.attribute, 'button', this.container);
-		this.input = ElementsUtils.getElementByAttribute(this.attribute, 'input', this.container);
-		this.shipping = container.getAttribute('data-shipping');
-		if (!this.button || !this.input || !this.shipping) {
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.webhook');
+		if (!options?.controller) {
 			return;
 		}
-		this.shipping = parseInt(this.shipping);
 
-		this.buttonDisplay();
+		this.el_button = ElementsUtil.getElementByAttribute(this.attribute, 'button', el_container);
+		this.el_input = /** @type {HTMLInputElement} */ (
+			ElementsUtil.getElementByAttribute(this.attribute, 'input', el_container));
+		this.shipping = parseInt(el_container.getAttribute('data-shipping'), 10);
+		if (!this.el_button || !this.el_input || !this.shipping) {
+			return;
+		}
 
-		this.button.addEventListener('click', (event) => {
-			event.preventDefault();
+		try {
+			this.ajax = new JoomlaAjax(options.controller, false);
+			this.buttonDisplay();
+			this.el_button.addEventListener('click', (event) => {
+				event.preventDefault();
+				this.createWebhook().then();
+			});
 
-			this.createWebhook();
-		})
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipFieldWebhookAfterInitialization',
+				{instance: this}, el_container, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
+		}
 	}
 
-	createWebhook() {
-		this.button.setAttribute('disabled', '');
-		this.sendAjax('createWebhook', {
-			shipping: this.shipping
-		}).then((response) => {
-			this.input.value = response.url;
+	async createWebhook() {
+		this.el_button.setAttribute('disabled', '');
+
+		try {
+			let response = await this.ajax.sendAjax('createWebhook', {shipping: this.shipping});
+			this.el_input.value = response.url;
 			this.buttonDisplay();
-			this.button.removeAttribute('disabled');
-		}).catch((error) => {
-			console.error(error);
-			this.button.removeAttribute('disabled');
-			let message = (typeof error === 'object') ? error.message : error;
-
-			if (!message?.length) {
-				message = 'Unknown error'
-			}
-
-			if (message) {
-				Joomla.renderMessages({error: ['ApiShip: ' + message]}, '#system-message-container', true);
-			}
-		})
+		} catch (error) {
+			this.messages.error(error);
+		} finally {
+			this.el_button.removeAttribute('disabled');
+		}
 	}
 
 	buttonDisplay() {
-		let value = this.input.value,
-			needle = this.container.getAttribute('data-needle');
-
-		this.button.style.display = (value === needle) ? 'none' : '';
+		this.el_button.style.display = (this.el_input.value === this.el_container.getAttribute('data-needle'))
+			? 'none' : '';
 	}
 }
 
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-field-webhook', 'container')
-		.forEach((container) => {
-			container.FieldClass = new RadicalMartShippingApiShipFieldWebhook(container);
-		});
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-field-webhook', 'container'),
+		RadicalMartShippingApiShipFieldWebhook
+	).forEach((item) => {
+		item.instance.initialization(item.target);
+	});
 });

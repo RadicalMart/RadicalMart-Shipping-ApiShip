@@ -10,316 +10,254 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-class RadicalMartShippingApiShipFieldPoints extends JoomlaAjaxUtil {
-	constructor(container) {
-		super('RadicalMartShippingApiShipFieldPoints');
+class RadicalMartShippingApiShipFieldPoints {
+	initialize = false;
 
-		let id = container.getAttribute('id'),
-			options = Joomla.getOptions(id),
-			coreOptions = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.points'),
-			controller = (coreOptions) ? coreOptions.controller : false;
-
-
-		if (!options || !controller) {
+	async initialization(el_container) {
+		if (this.initialize) {
 			return;
 		}
 
-		this.id = id;
 		this.attribute = 'radicalmart-shipping-apiship-field-points';
-		this.container = container;
-		this.options = options;
-		this.controller = controller;
+		this.el_container = el_container;
+		this.options = Joomla.getOptions(el_container.id);
+		this.messages = new MessagesService({
+			prefix: 'ApiShip',
+			owner: this,
+			error: ElementsUtil.getElementByAttribute(this.attribute, 'error', el_container),
+			loading: ElementsUtil.getElementByAttribute(this.attribute, 'loading', el_container)
+		});
+		this.messages.clean();
+		this.messages.loading();
 
-		this.map = false;
-		this.objectManager = false;
-		this.panel = false;
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.field.points');
+		if (!this.options || !options?.controller) {
+			this.messages.error(Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_MAP_OPTIONS'));
+			this.messages.loading(false);
 
-		this.rows = false;
-		this.providers = false;
-		this.activeProviders = false;
-
-		let value = (options.value) ? options.value : false;
-		this.current = (value && value.latitude && value.longitude) ? {
-			id: parseInt(value.id),
-			coordinates: [value.latitude, value.longitude],
-		} : false;
-
-		this.markers = options.markers;
-
-		this.markerPreset = {
-			default: this.markers['default'],
-			active: this.markers['active'],
-			size: (options.markerPreset && options.markerPreset.size) ? options.markerPreset.size : [32, 32],
-			offset: (options.markerPreset && options.markerPreset.offset) ? options.markerPreset.offset : [-16, -32],
-		}
-
-		this.clusterPreset = {
-			preset: (options.clusterPreset && options.clusterPreset.preset)
-				? options.clusterPreset.preset : 'islands#invertedNightClusterIcons',
-			default: [],
-			active: [],
-		}
-		let clusterIcons = (options.clusterPreset && options.clusterPreset.icons)
-			? options.clusterPreset.icons : [56, 72].map(size => {
-				const offset = -size / 2;
-				return {
-					size: [size, size], offset: [offset, offset],
-				};
-			});
-
-		clusterIcons.forEach((iconParams) => {
-			this.clusterPreset['default'].push({
-				href: this.markers['cluster-default'], size: iconParams.size, offset: iconParams.offset,
-			});
-			this.clusterPreset['active'].push({
-				href: this.markers['cluster-active'], size: iconParams.size, offset: iconParams.offset,
-			})
-		})
-
-		this.itemTemplate = (options.itemTemplate) ? options.itemTemplate : false;
-
-		this.initialize().then();
-	}
-
-	async initialize() {
-		let loading = ElementsUtils.getElementByAttribute(this.attribute, 'loading', this.container),
-			error = ElementsUtils.getElementByAttribute(this.attribute, 'error', this.container);
-
-		if (loading) {
-			loading.style.display = '';
-		}
-
-		if (error) {
-			error.innerHTML = '';
-			error.style.display = 'none'
+			return;
 		}
 
 		try {
-			await this.loadMap();
+			this.ajax = new JoomlaAjax(options.controller);
+			this.el_map = ElementsUtil.getElementByAttribute(this.attribute, 'map', el_container);
+			this.el_panel = ElementsUtil.getElementByAttribute(this.attribute, 'panel', el_container);
+			this.el_panel_items = ElementsUtil.getElementByAttribute(this.attribute, 'panel_items', el_container);
+			this.rows = [];
+			this.map = null;
+			this.markers = this.options.markers;
+			this.markerPreset = this.options.markerPreset;
+			this.clusterPreset = this.options.clusterPreset;
+			this.itemTemplate = this.options.itemTemplate || null;
+
+			let value = this.options.value;
+			this.current = (value && value.latitude && value.longitude)
+				? {id: parseInt(value.id, 10), coordinates: [Number(value.longitude), Number(value.latitude)]}
+				: null;
+
+			ElementsUtil.getElementByAttribute(this.attribute, 'panel_close', el_container)
+				.addEventListener('click', () => {
+					this.closePanel();
+				});
+
+			await this.loadProvider();
+			this.loadMap();
 			await this.getPointsData();
-			await this.showPoints();
 			this.loadFilters();
-			if (loading) {
-				loading.style.display = 'none'
-			}
-		} catch (caught) {
-			if (loading) {
-				loading.style.display = 'none'
-			}
-			console.error(caught);
-			if (error) {
-				error.innerHTML = (caught instanceof Object) ? caught.message : caught;
-				error.style.display = ''
-			}
+			this.showPoints();
+
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipFieldPointsAfterInitialization',
+				{instance: this}, el_container, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
+		} finally {
+			this.messages.loading(false);
 		}
 	}
 
-	loadMap() {
-		return new Promise((resolve, reject) => {
-			if (this.map) {
-				resolve(this.map);
-				return;
-			}
+	async loadProvider() {
+		await ymaps3.ready;
+		ymaps3.import.registerCdn('https://cdn.jsdelivr.net/npm/{package}', [
+			'@yandex/ymaps3-default-ui-theme@0.0',
+			'@yandex/ymaps3-clusterer@0.0'
+		]);
 
-			let mapBlock = ElementsUtils.getElementByAttribute(this.attribute, 'map', this.container);
-			if (!mapBlock) {
-				reject(new Error('Map container not found.'));
-			}
-
-			let map = new ymaps.Map(mapBlock.getAttribute('id'), {
-				center: (this.current) ? this.current.coordinates : [0, 0],
-				zoom: (this.current) ? 15 : 0,
-				controls: ['zoomControl']
-			}, {
-				yandexMapDisablePoiInteractivity: true,
-			});
-
-			if (!this.current) {
-				ymaps.geolocation.get({mapStateAutoApply: true}).then((result) => {
-					let coordinates = result.geoObjects.get(0).geometry.getCoordinates();
-					map.setCenter(coordinates, 10);
-				});
-			}
-
-			map.behaviors.disable('scrollZoom');
-			document.querySelector('body').onkeydown = (event) => {
-				if (event.key === 'Control') {
-					map.behaviors.enable('scrollZoom');
-				}
-			};
-			document.querySelector('body').onkeyup = (event) => {
-				if (event.key === 'Control') {
-					map.behaviors.disable('scrollZoom');
-				}
-			};
-
-			let geolocationControl = new ymaps.control.GeolocationControl({
-				options: {noPlacemark: true}
-			});
-			map.controls.add(geolocationControl);
-			geolocationControl.events.add('locationchange', (event) => {
-				map.setCenter(event.get('position'), 10);
-			});
-
-			// Add search
-			let search = new ymaps.control.SearchControl({options: {'noPlacemark': true}});
-			map.controls.add(search);
-			search.events.add('resultselect', () => {
-				let coordinates = search.getResultsArray()[0].geometry.getCoordinates();
-				map.setCenter(coordinates, 15);
-			});
-
-			let objectManager = new ymaps.ObjectManager({
-				clusterize: true,
-				hasBalloon: false,
-				clusterDisableClickZoom: true,
-				preset: this.clusterPreset.preset,
-				clusterIcons: this.clusterPreset.default,
-			});
-			objectManager.events.add('click', (event) => {
-				let objectId = event.get('objectId'),
-					currentZoom = map.getZoom();
-
-				if (objectManager.clusters.getById(objectId)) {
-					if (currentZoom >= 14) {
-						let cluster = objectManager.clusters.getById(objectId),
-							geoObjects = cluster.properties.geoObjects || [],
-							items = geoObjects.map((feature) => {
-								return this.rows.find(row => row.id === feature.id);
-							});
-						this.map.balloon.open(event.get('coords'), {
-							contentBody: items.map(item => this.interpolateTemplate(item)).join('<hr>'),
-						}, {
-							panelMaxMapArea: Infinity
-						}).then(() => {
-							ElementsUtils.getElementsByAttribute(this.attribute, 'select', this.container)
-								.forEach(button => {
-									button.addEventListener('click', (event) => {
-										event.preventDefault();
-										let point_id = parseInt(button.getAttribute('data-point_id')),
-											point = this.rows.find(p => p.id === point_id);
-
-										if (point) {
-											this.setValue(point);
-										}
-									});
-								});
-						});
-					} else {
-						map.setCenter(event.get('coords'), currentZoom + 1);
-					}
-				} else {
-					let point = this.rows.find(p => p.id === objectId);
-					if (point) {
-						map.setCenter([point.lat, point.lng], (currentZoom < 15) ? 15 : currentZoom);
-						this.setValue(point);
-					}
-				}
-			});
-			map.geoObjects.add(objectManager);
-
-			map.events.add('boundschange', () => {
-				if (this.rows) {
-					this.showPoints().then();
-				}
-			});
-			map.events.add('click', () => {
-				if (map.balloon && map.balloon.isOpen()) {
-					map.balloon.close();
-				}
-			});
-
-			map.events.add('balloonopen', () => {
-				this.container.dispatchEvent(new Event('balloonopen'));
-			});
-
-			map.events.add('balloonclose', () => {
-				this.container.dispatchEvent(new Event('balloonclose'));
-			});
-
-			this.objectManager = objectManager;
-			this.map = map;
-			resolve(map);
-		});
+		this.ui = await ymaps3.import('@yandex/ymaps3-default-ui-theme');
+		this.clustering = await ymaps3.import('@yandex/ymaps3-clusterer');
 	}
 
-	getPointsData() {
-		let options = this.options;
-
-		return new Promise((resolve, reject) => {
-			this.rows = [];
-			this.providers = [];
-			let ajaxData = {
-				context: options.context,
-				shipping: options.shipping,
-				order_id: options.order_id,
-				operation: options.operation,
-				file: '',
-			};
-
-			this.sendAjax('getPointsData', ajaxData, true).then((request) => {
-				let filters = (request.filters) ? request.filters : {
-						cod: false,
-						package: false,
-					},
-					files = (request.files) ? request.files : {},
-					keys = Object.keys(request.files);
-				if (keys.length === 0) {
-					reject('Points to found');
-					return;
-				}
-
-				console.log(filters);
-
-				let promises = keys.map((key) => {
-					let data = files[key];
-					let innerData = {...ajaxData, file: data.file};
-					return this.sendAjax('getPoints', innerData, true).then((rows) => {
-						rows.forEach((point) => {
-							point.id = parseInt(point.id);
-							point.providerTitle = Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_PROVIDER_' + point.providerKey);
-							point.title = point.providerTitle + ' - ' + point.name;
-							point.display = point.providerTitle + ' - ' + point.address;
-							point.marker = (this.markers[point.providerKey])
-								? this.markers[point.providerKey] : this.markerPreset.default;
-
-							if (this.pointDataFilter(filters, point)) {
-								this.rows.push(point);
-							}
-						});
-					});
-				});
-
-				Promise.allSettled(promises).then((results) => {
-					let successful = results
-							.filter(r => r.status === 'fulfilled'),
-						failed = results
-							.filter(r => r.status === 'rejected');
-					if (failed.length > 0) {
-						failed.forEach((r, i) => {
-							console.warn(`Error ${i + 1}:`, r.reason);
-						});
-					}
-					if (successful.length > 0 && this.rows.length > 0) {
-						let providers = new Set(this.rows.map(p => p.providerKey));
-						this.providers = providers;
-						this.activeProviders = providers;
-						resolve();
-					} else {
-						if (successful.length === 0) {
-							reject('All getPoints requests failed');
-						} else {
-							reject(Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_NO_PICKUP_POINTS'));
-						}
-					}
-				});
-			}).catch((e) => {
-				reject(e?.message || 'Ajax Error');
-			});
+	loadMap() {
+		this.map = new ymaps3.YMap(this.el_map, {
+			location: {
+				center: (this.current) ? this.current.coordinates : [0, 0],
+				zoom: (this.current) ? 15 : 0
+			},
+			behaviors: ['drag', 'scrollZoom', 'pinchZoom', 'dblClick', 'magnifier']
 		});
+		this.map.addChild(new ymaps3.YMapDefaultSchemeLayer());
+		this.map.addChild(new ymaps3.YMapDefaultFeaturesLayer());
+
+		this.el_map.addEventListener('wheel', (event) => {
+			if (!event.ctrlKey) {
+				event.stopPropagation();
+			}
+		}, {capture: true, passive: true});
+		this.el_map.addEventListener('wheel', (event) => {
+			if (event.ctrlKey) {
+				event.preventDefault();
+			}
+		}, {passive: false});
+
+		let controls = new ymaps3.YMapControls({position: 'right', orientation: 'vertical'});
+		controls.addChild(new this.ui.YMapZoomControl({}));
+		controls.addChild(new this.ui.YMapGeolocationControl({zoom: 10}));
+		this.map.addChild(controls);
+
+		let searchControls = new ymaps3.YMapControls({position: 'top left'});
+		searchControls.addChild(new this.ui.YMapSearchControl({
+			searchResult: (results) => {
+				if (results.length > 0) {
+					this.map.update({location: {center: results[0].geometry.coordinates, zoom: 15}});
+				}
+			}
+		}));
+		this.map.addChild(searchControls);
+
+		this.clusterer = new this.clustering.YMapClusterer({
+			method: this.clustering.clusterByGrid({gridSize: 64}),
+			features: [],
+			marker: (feature) => this.createMarker(feature),
+			cluster: (coordinates, features) => this.createCluster(coordinates, features)
+		});
+		this.map.addChild(this.clusterer);
+
+		let onUpdate = ({mapInAction}) => {
+			if (!mapInAction && this.initialize) {
+				this.showPoints();
+			}
+		};
+		this.map.addChild(new ymaps3.YMapListener({
+			onUpdate: onUpdate,
+			onResize: onUpdate,
+			onClick: () => this.closePanel()
+		}));
+
+		if (!this.current) {
+			ymaps3.geolocation.getPosition().then(({coords}) => {
+				if (!this.current) {
+					this.map.update({location: {center: coords, zoom: 10}});
+				}
+			}).catch((error) => {
+				this.messages.error(error);
+			});
+		}
+	}
+
+	createMarker(feature) {
+		let point = feature.properties.point,
+			active = this.current?.id === point.id,
+			el_marker = document.createElement('div'),
+			el_image = document.createElement('img');
+
+		el_marker.className = 'apiship-map-marker';
+		el_marker.title = point.title;
+		el_marker.style.transform = 'translate(' + this.markerPreset.offset[0] + 'px, '
+			+ this.markerPreset.offset[1] + 'px)';
+		el_image.src = (active) ? this.markers.active : point.marker;
+		el_image.alt = point.title;
+		el_image.width = this.markerPreset.size[0];
+		el_image.height = this.markerPreset.size[1];
+		el_image.draggable = false;
+		el_marker.appendChild(el_image);
+		el_marker.addEventListener('click', (event) => {
+			event.stopPropagation();
+			this.map.update({
+				location: {
+					center: feature.geometry.coordinates,
+					zoom: Math.max(this.map.zoom, 15)
+				}
+			});
+			this.setValue(point);
+		});
+
+		return new ymaps3.YMapMarker({
+			coordinates: feature.geometry.coordinates,
+			zIndex: (active) ? 1000 : 0
+		}, el_marker);
+	}
+
+	createCluster(coordinates, features) {
+		let active = features.some((feature) => feature.properties.point.id === this.current?.id),
+			icons = this.clusterPreset.icons,
+			icon = icons[(features.length >= 100) ? icons.length - 1 : 0],
+			el_cluster = document.createElement('div');
+
+		el_cluster.className = 'apiship-map-cluster';
+		el_cluster.textContent = String(features.length);
+		el_cluster.style.width = icon.size[0] + 'px';
+		el_cluster.style.height = icon.size[1] + 'px';
+		el_cluster.style.transform = 'translate(' + icon.offset[0] + 'px, ' + icon.offset[1] + 'px)';
+		el_cluster.style.backgroundImage = 'url("' + this.markers[(active) ? 'cluster-active' : 'cluster-default'] + '")';
+		el_cluster.addEventListener('click', (event) => {
+			event.stopPropagation();
+			if (this.map.zoom < 14) {
+				this.map.update({location: {center: coordinates, zoom: this.map.zoom + 1}});
+			} else {
+				this.openPanel(features.map((feature) => feature.properties.point));
+			}
+		});
+
+		return new ymaps3.YMapMarker({coordinates: coordinates, zIndex: (active) ? 1000 : 0}, el_cluster);
+	}
+
+	async getPointsData() {
+		let data = {
+				context: this.options.context,
+				shipping: this.options.shipping,
+				order_id: this.options.order_id,
+				operation: this.options.operation,
+				file: ''
+			},
+			response = await this.ajax.sendAjax('getPointsData', data),
+			files = Object.values(response.files);
+		if (files.length === 0) {
+			throw new Error(Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_POINTS_FILES_NOT_FOUND'));
+		}
+
+		let results = await Promise.allSettled(files.map(async (file) => {
+				let rows = await this.ajax.sendAjax('getPoints', {...data, file: file.file});
+				rows.forEach((point) => {
+					point.id = Number(point.id);
+					point.providerTitle = Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_PROVIDER_' + point.providerKey);
+					point.title = point.providerTitle + ' - ' + point.name;
+					point.display = point.providerTitle + ' - ' + point.address;
+					point.marker = this.markers[point.providerKey] || this.markers.default;
+
+					if (this.pointDataFilter(response.filters, point)) {
+						this.rows.push(point);
+					}
+				});
+			})),
+			failed = results.filter((result) => result.status === 'rejected');
+		if (failed.length === results.length) {
+			throw failed[0].reason;
+		}
+		failed.forEach((result) => {
+			console.warn(result.reason);
+		});
+		if (this.rows.length === 0) {
+			throw new Error(Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_ERROR_NO_PICKUP_POINTS'));
+		}
+
+		this.providers = new Set(this.rows.map((point) => point.providerKey));
+		this.activeProviders = new Set(this.providers);
 	}
 
 	pointDataFilter(filters, point) {
@@ -336,17 +274,11 @@ class RadicalMartShippingApiShipFieldPoints extends JoomlaAjaxUtil {
 		if (!point.hasOwnProperty('limits') || !point.limits) {
 			point.limits = {};
 		}
-		if (!filters.package || !point.limits) {
+		if (!filters.places) {
 			return true;
 		}
 
-		let filter_package = {
-				sizeA: Number(filters.package.sizeA) || 0,
-				sizeB: Number(filters.package.sizeB) || 0,
-				sizeC: Number(filters.package.sizeC) || 0,
-				weight: Number(filters.package.weight) || 0
-			},
-			point_limit = {
+		let point_limit = {
 				maxSizeA: point.limits.maxSizeA != null ? Number(point.limits.maxSizeA) : null,
 				maxSizeB: point.limits.maxSizeB != null ? Number(point.limits.maxSizeB) : null,
 				maxSizeC: point.limits.maxSizeC != null ? Number(point.limits.maxSizeC) : null,
@@ -354,44 +286,44 @@ class RadicalMartShippingApiShipFieldPoints extends JoomlaAjaxUtil {
 				minWeight: point.limits.minWeight != null ? Number(point.limits.minWeight) : null,
 				maxWeight: point.limits.maxWeight != null ? Number(point.limits.maxWeight) : null,
 				maxVolume: point.limits.maxVolume != null ? Number(point.limits.maxVolume) : null
-			};
-
-		// Check weight
-		if (point_limit.minWeight != null && filter_package.weight < point_limit.minWeight) {
-			return false;
-		}
-		if (point_limit.maxWeight != null && filter_package.weight > point_limit.maxWeight) {
-			return false;
-		}
-
-		// Size sum
-		if (point_limit.maxSizeSum != null) {
-			let sum = filter_package.sizeA + filter_package.sizeB + filter_package.sizeC;
-			if (sum > point_limit.maxSizeSum) {
-				return false;
-			}
-		}
-
-		// Check volume
-		if (point_limit.maxVolume != null) {
-			let volume = filter_package.sizeA * filter_package.sizeB * filter_package.sizeC;
-			if (volume > point_limit.maxVolume) {
-				return false;
-			}
-		}
-
-		// Check sizes
-		let filter_package_dimensions = [filter_package.sizeA, filter_package.sizeB, filter_package.sizeC]
-				.sort((a, b) => a - b),
+			},
 			infinity = Number.POSITIVE_INFINITY,
 			point_limit_dimensions = [
 				point_limit.maxSizeA == null ? infinity : point_limit.maxSizeA,
 				point_limit.maxSizeB == null ? infinity : point_limit.maxSizeB,
 				point_limit.maxSizeC == null ? infinity : point_limit.maxSizeC
 			].sort((a, b) => a - b);
-		for (let i = 0; i < 3; i++) {
-			if (filter_package_dimensions[i] > point_limit_dimensions[i]) {
+		for (let place of filters.places) {
+			// Check weight
+			if (point_limit.minWeight != null && place.weight < point_limit.minWeight) {
 				return false;
+			}
+			if (point_limit.maxWeight != null && place.weight > point_limit.maxWeight) {
+				return false;
+			}
+
+			// Size sum
+			if (point_limit.maxSizeSum != null) {
+				let sum = place.length + place.width + place.height;
+				if (sum > point_limit.maxSizeSum) {
+					return false;
+				}
+			}
+
+			// Check volume
+			if (point_limit.maxVolume != null) {
+				let volume = place.length * place.width * place.height;
+				if (volume > point_limit.maxVolume) {
+					return false;
+				}
+			}
+
+			// Check sizes
+			let place_dimensions = [place.length, place.width, place.height].sort((a, b) => a - b);
+			for (let i = 0; i < 3; i++) {
+				if (place_dimensions[i] > point_limit_dimensions[i]) {
+					return false;
+				}
 			}
 		}
 
@@ -399,190 +331,144 @@ class RadicalMartShippingApiShipFieldPoints extends JoomlaAjaxUtil {
 	}
 
 	showPoints() {
-		return new Promise((resolve) => {
-			let bounds = this.map.getBounds(),
-				[sw, ne] = bounds,
-				limit = 100,
-				currentAdd = (!this.current);
+		let bounds = this.map.bounds;
+		if (!bounds) {
+			return;
+		}
 
-			for (let i = 0; i < this.rows.length; i++) {
-				let row = this.rows[i],
-					count = this.objectManager.objects.getLength(),
-					inBounds = (row.lat >= sw[0] && row.lat <= ne[0]
-						&& row.lng >= sw[1] && row.lng <= ne[1]),
-					inProvider = (this.activeProviders
-						&& this.activeProviders.size > 0
-						&& this.activeProviders.has(row.providerKey)),
-					isCurrent = (this.current && this.current.id === row.id),
-					mapObject = this.objectManager.objects.getById(row.id),
-					isNotLimit = count < limit;
+		let features = [],
+			current = this.rows.find((point) => point.id === this.current?.id),
+			points = (current) ? [current, ...this.rows.filter((point) => point.id !== current.id)] : this.rows,
+			minLongitude = Math.min(bounds[0][0], bounds[1][0]),
+			maxLongitude = Math.max(bounds[0][0], bounds[1][0]),
+			minLatitude = Math.min(bounds[0][1], bounds[1][1]),
+			maxLatitude = Math.max(bounds[0][1], bounds[1][1]);
 
-				if (mapObject) {
-					if (!isCurrent && (!inProvider || !inBounds)) {
-						this.objectManager.objects.remove(mapObject);
-						continue;
-					}
-					if (isCurrent) {
-						currentAdd = true;
-						this.objectManager.objects.setObjectOptions(row.id, {
-							iconImageHref: this.markerPreset.active
-						});
-					} else {
-						this.objectManager.objects.setObjectOptions(row.id, {
-							iconImageHref: row.marker
-						});
-					}
-					continue;
-				}
-
-				let needAdd = false;
-				if (isCurrent) {
-					currentAdd = true;
-					needAdd = true;
-				} else {
-					needAdd = (inProvider && inBounds && isNotLimit);
-				}
-
-				if (!needAdd) {
-					continue;
-				}
-
-				this.objectManager.add({
-					type: 'Feature',
-					id: row.id,
-					geometry: {
-						type: 'Point',
-						coordinates: [row.lat, row.lng],
-					}, properties: {
-						hintContent: row.title,
-					}, options: {
-						iconLayout: 'default#image',
-						iconImageHref: (isCurrent) ? this.markerPreset.active : row.marker,
-						iconImageSize: this.markerPreset.size,
-						iconImageOffset: this.markerPreset.offset,
-					}
-				});
-
-				if (!currentAdd) {
-					continue;
-				}
-
-				if (currentAdd && count >= limit) {
-					break;
-				}
+		for (let point of points) {
+			let active = point.id === this.current?.id,
+				inBounds = point.lng >= minLongitude && point.lng <= maxLongitude
+					&& point.lat >= minLatitude && point.lat <= maxLatitude;
+			if (!active && (!this.activeProviders.has(point.providerKey) || !inBounds)) {
+				continue;
 			}
 
-			this.updateClusters();
-			resolve(true);
-		});
+			features.push({
+				type: 'Feature',
+				id: String(point.id) + ((active) ? '_active' : ''),
+				geometry: {type: 'Point', coordinates: [Number(point.lng), Number(point.lat)]},
+				properties: {point: point}
+			});
+			if (features.length >= 100) {
+				break;
+			}
+		}
+
+		this.clusterer.update({features: features});
 	}
 
 	loadFilters() {
+		let controls = new ymaps3.YMapControls({position: 'top right'});
 		this.providers.forEach((providerKey) => {
-			let providerTitle = Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_PROVIDER_' + providerKey);
-			let button = new ymaps.control.Button({
-				data: {
-					content: providerTitle,
-					title: providerTitle,
-				},
-				options: {
-					selectOnClick: false,
+			let button = new ymaps3.YMapControlButton({
+				text: Joomla.Text._('PLG_RADICALMART_SHIPPING_APISHIP_PROVIDER_' + providerKey),
+				background: '#0d6efd',
+				color: '#ffffff',
+				onClick: () => {
+					if (this.activeProviders.has(providerKey)) {
+						this.activeProviders.delete(providerKey);
+					} else {
+						this.activeProviders.add(providerKey);
+					}
+
+					let active = this.activeProviders.has(providerKey);
+					button.update({
+						background: (active) ? '#0d6efd' : '#ffffff',
+						color: (active) ? '#ffffff' : '#212529'
+					});
+					this.showPoints();
 				}
 			});
-			button.select();
-			this.map.controls.add(button, {float: 'right'});
-			button.events.add('click', () => {
-
-				if (this.activeProviders.has(providerKey)) {
-					this.activeProviders.delete(providerKey);
-					button.deselect();
-
-				} else {
-					this.activeProviders.add(providerKey);
-					button.select();
-				}
-				this.showPoints().then();
-			});
-
+			controls.addChild(button);
 		});
+		this.map.addChild(controls);
 	}
 
-	interpolateTemplate(data) {
-		let template = (this.itemTemplate) ? this.itemTemplate : false;
-		if (!template) {
-			let link = document.createElement('a');
-			link.setAttribute('radicalmart-shipping-apiship-field-points', 'select');
-			link.setAttribute('data-point_id', '{point.id}');
-			link.style.display = 'block';
-			link.innerHTML = '{point.providerTitle} - {point.address}';
-			template = link.outerHTML;
+	openPanel(points) {
+		this.el_panel_items.innerHTML = points.map((point) => this.interpolateTemplate(point)).join('<hr>');
+		ElementsUtil.getElementsByAttribute(this.attribute, 'select', this.el_panel_items).forEach((el_button) => {
+			el_button.addEventListener('click', (event) => {
+				event.preventDefault();
+				let id = parseInt(el_button.getAttribute('data-point_id'), 10),
+					point = this.rows.find((row) => row.id === id);
+				if (point) {
+					this.setValue(point);
+				}
+			});
+		});
+
+		this.el_panel.style.display = '';
+		EventsUtil.triggerCustomEvent('balloonopen', {instance: this}, this.el_container, this.constructor.name);
+	}
+
+	closePanel() {
+		if (this.el_panel.style.display === 'none') {
+			return;
 		}
-		return template.replace(/\{point\.([\w]+)}/g, (match, key) => {
-			return data[key] !== undefined ? data[key] : '';
+
+		this.el_panel.style.display = 'none';
+		EventsUtil.triggerCustomEvent('balloonclose', {instance: this}, this.el_container, this.constructor.name);
+	}
+
+	interpolateTemplate(point) {
+		let template = this.itemTemplate;
+		if (!template) {
+			let el_link = document.createElement('a');
+			el_link.setAttribute(this.attribute, 'select');
+			el_link.setAttribute('data-point_id', '{point.id}');
+			el_link.style.display = 'block';
+			el_link.innerHTML = '{point.providerTitle} - {point.address}';
+			template = el_link.outerHTML;
+		}
+
+		return template.replace(/\{point\.(\w+)}/g, (match, key) => {
+			return point[key] !== undefined ? point[key] : '';
 		});
 	}
 
 	setValue(point) {
 		let mapping = {
-			id: 'id',
-			title: 'title',
-			lat: 'latitude',
-			lng: 'longitude',
-			address: 'address',
-			countryCode: 'countryCode',
-			providerKey: 'providerKey',
-			display: 'display',
+				id: 'id',
+				title: 'title',
+				lat: 'latitude',
+				lng: 'longitude',
+				address: 'address',
+				countryCode: 'countryCode',
+				providerKey: 'providerKey',
+				display: 'display'
+			},
+			el_address = ElementsUtil.getElementByAttribute(this.attribute, 'input_address', this.el_container);
 
-		}, addressField = false;
-
-		Object.keys(mapping).forEach((from) => {
-			let to = mapping[from], value = (point[from]) ? point[from] : false,
-				input = ElementsUtils.getElementByAttribute(this.attribute, 'input_' + to, this.container);
-			if (value && input) {
-				input.value = value;
-				if (to === 'address') {
-					addressField = input;
-				}
+		Object.keys(mapping).forEach((key) => {
+			let el_input = ElementsUtil.getElementByAttribute(this.attribute, 'input_' + mapping[key], this.el_container);
+			if (el_input) {
+				el_input.value = point[key] ?? '';
 			}
 		});
-		if (addressField) {
-			addressField.dispatchEvent(new Event('change'));
+		this.current = {id: point.id, coordinates: [Number(point.lng), Number(point.lat)]};
+		this.closePanel();
+		this.showPoints();
+		if (el_address) {
+			el_address.dispatchEvent(new Event('change'));
 		}
-
-		this.current = {
-			id: point.id, coordinates: [point.lat, point.lng],
-		}
-
-		if (this.map.balloon) {
-			this.map.balloon.close();
-		}
-
-		this.showPoints().then();
-	}
-
-	updateClusters() {
-		let clusters = this.objectManager.clusters;
-		if (!clusters) {
-			return;
-		}
-
-		clusters.getAll().forEach((cluster) => {
-			let hasActive = false;
-			if (this.current) {
-				hasActive = cluster.properties.geoObjects.some(obj => parseInt(obj.id) === this.current.id);
-			}
-			this.objectManager.clusters.setClusterOptions(cluster.id, {
-				clusterIcons: (hasActive) ? this.clusterPreset.active : this.clusterPreset.default
-			});
-		});
 	}
 }
 
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ymaps.ready(() => {
-		ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-field-points', 'container')
-			.forEach((container) => {
-				container.FieldClass = new RadicalMartShippingApiShipFieldPoints(container);
-			});
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-field-points', 'container'),
+		RadicalMartShippingApiShipFieldPoints
+	).forEach((item) => {
+		item.instance.initialization(item.target).then();
 	});
 });

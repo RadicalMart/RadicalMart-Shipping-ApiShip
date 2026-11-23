@@ -8,110 +8,102 @@
  * @link        https://radicalmart.ru/
  */
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+"use strict";
 
-class RadicalMartShippingApiShipAdministratorOrderActionButton extends JoomlaAjaxUtil {
-	constructor(button) {
-		super('RadicalMartShippingApiShipAdministratorOrderActions');
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-		this.options = Joomla.getOptions('plg_radicalmart_shipping_apiship.administrator.order.actions');
-		if (!this.options?.controller) {
+class RadicalMartShippingApiShipAdministratorOrderActionButton {
+	initialize = false;
+
+	initialization(el_button) {
+		if (this.initialize) {
 			return;
 		}
-		this.controller = this.options.controller;
 
-		this.element = button;
 		this.attribute = 'radicalmart-shipping-apiship-order-actions';
-		this.action = ElementsUtils.getAttributeValue(button, this.attribute);
-		this.order_id = parseInt(button.getAttribute('data-order_id'));
-		this.context = button.getAttribute('data-context');
-		if (!this.order_id) {
+		this.el_button = el_button;
+		this.messages = new MessagesService({prefix: 'ApiShip', owner: this});
+		this.order_id = parseInt(el_button.getAttribute('data-order_id'), 10);
+		this.action = ElementsUtil.getAttributeValue(el_button, this.attribute);
+		this.context = el_button.getAttribute('data-context');
+
+		let options = Joomla.getOptions('plg_radicalmart_shipping_apiship.administrator.order.actions');
+		if (!this.order_id || !options?.controller) {
 			return;
 		}
 
-		if (!button.getAttribute('data-order_action_int')) {
-			button.addEventListener('click', (event) => {
+		try {
+			this.ajax = new JoomlaAjax(options.controller, false);
+			el_button.addEventListener('click', (event) => {
 				event.preventDefault();
-				this.execute();
+				this.execute().then();
 			});
 
-			button.setAttribute('data-order_action_int', 1);
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipAdministratorOrderActionButtonAfterInitialization',
+				{instance: this}, el_button, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
 		}
 	}
 
-	execute() {
-		document.body.appendChild(document.createElement('joomla-core-loader'));
-		this.sendAjax('executeOrderAction', {
-			order_id: this.order_id,
-			action: this.action,
-			context: this.context,
-		}).then((response) => {
+	async execute() {
+		this.messages.loader();
+		this.el_button.setAttribute('disabled', '');
+
+		try {
+			let response = await this.ajax.sendAjax('executeOrderAction', {
+				order_id: this.order_id,
+				action: this.action,
+				context: this.context
+			});
 			if (response.messages) {
-				let messages = [];
 				response.messages.forEach((message) => {
-					messages.push('ApiShip: ' + message)
-				})
-				Joomla.renderMessages({success: messages}, '#system-message-container');
+					this.messages.success(message, true);
+				});
 			}
 
-			if (this.context === 'com_radicalmart.order') {
-				if (response.set_data) {
-					let prefix = 'jform[shipping]';
-					Object.keys(response.set_data).forEach((field) => {
-						let name = prefix + '[' + field + ']',
-							value = response.set_data[field];
-
-						if (typeof value === 'object') {
-							Object.keys(value).forEach((sub_field) => {
-								let sub_name = prefix + '[' + field + '][' + sub_field + ']',
-									sub_value = response.set_data[field][sub_field];
-								this.setFieldValue(sub_name, sub_value);
-							});
-						} else {
-							this.setFieldValue(name, value);
-						}
-					})
-				}
+			if (this.context === 'com_radicalmart.order' && response.set_data) {
+				Object.keys(response.set_data).forEach((field) => {
+					let name = 'jform[shipping][' + field + ']',
+						value = response.set_data[field];
+					if (value !== null && typeof value === 'object') {
+						Object.keys(value).forEach((sub_field) => {
+							this.setFieldValue(name + '[' + sub_field + ']', value[sub_field]);
+						});
+					} else {
+						this.setFieldValue(name, value);
+					}
+				});
 			} else if (this.context === 'com_radicalmart.orders') {
 				window.location.reload();
 			}
-			document.querySelector('joomla-core-loader').remove();
-		}).catch((error) => {
-			this.error(error);
-			document.querySelector('joomla-core-loader').remove();
-		})
+		} catch (error) {
+			this.messages.error(error);
+		} finally {
+			this.messages.loader(false);
+			this.el_button.removeAttribute('disabled');
+		}
 	}
 
 	setFieldValue(name, value) {
-		let element = document.querySelector('[name="' + name + '"]');
-		if (element) {
-			element.value = value;
-		}
-	}
-
-	error(error) {
-		console.error(error);
-		let message = (typeof error === 'object') ? error.message : error;
-
-		if (!message?.length) {
-			message = 'Unknown error'
-		}
-
-		if (message) {
-			Joomla.renderMessages({error: ['ApiShip: ' + message]}, '#system-message-container', true);
+		let el_field = document.querySelector('[name="' + name + '"]');
+		if (el_field) {
+			el_field.value = value;
 		}
 	}
 }
 
-window.ApishipOrderActionButton = (button) => {
-	if (!button.ApishipOrderActionButtonClass) {
-		button.ApishipOrderActionButtonClass = new RadicalMartShippingApiShipAdministratorOrderActionButton(button);
-	}
-}
+// Loader
 document.addEventListener('DOMContentLoaded', () => {
-	ElementsUtils.getElementsByAttribute('radicalmart-shipping-apiship-order-actions')
-		.forEach((button) => {
-			window.ApishipOrderActionButton(button);
-		})
+	ClassLoaderUtil.toElements(
+		ElementsUtil.getElementsByAttribute('radicalmart-shipping-apiship-order-actions'),
+		RadicalMartShippingApiShipAdministratorOrderActionButton
+	).forEach((item) => {
+		item.instance.initialization(item.target);
+	});
 });

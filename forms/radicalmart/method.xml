@@ -104,6 +104,40 @@
 				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_DADATA_SECRET"/>
 		</fields>
 	</fieldset>
+	<fieldset name="settings_places" tab="settings"
+			  label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES">
+		<fields name="params">
+			<field name="places_type" type="list"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES"
+				   default="per_item">
+				<option value="per_item">PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_PER_ITEM</option>
+				<option value="fixed_box">PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX</option>
+				<option value="auto_size">PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_AUTO_SIZE</option>
+				<option value="plugin">PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_PLUGIN</option>
+			</field>
+			<field name="places_fixed_box_width" type="number"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PARAMS_WIDTH"
+				   showon="places_type:fixed_box"/>
+			<field name="places_fixed_box_height" type="number"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PARAMS_HEIGHT"
+				   showon="places_type:fixed_box"/>
+			<field name="places_fixed_box_length" type="number"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PARAMS_LENGTH"
+				   showon="places_type:fixed_box"/>
+			<field name="places_fixed_box_weight" type="number"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PARAMS_WEIGHT"
+				   showon="places_type:fixed_box"/>
+			<field name="places_plugin_group" type="text"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PLUGIN_GROUP"
+				   showon="places_type:plugin"/>
+			<field name="places_plugin_name" type="text"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PLUGIN_NAME"
+				   showon="places_type:plugin"/>
+			<field name="places_plugin_event" type="text"
+				   label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_PLACES_FIXED_BOX_PLUGIN_EVENT"
+				   showon="places_type:plugin"/>
+		</fields>
+	</fieldset>
 	<fieldset name="settings_fields" tab="settings"
 			  label="PLG_RADICALMART_SHIPPING_APISHIP_PARAMS_FIELDS"
 			  full_width="true">

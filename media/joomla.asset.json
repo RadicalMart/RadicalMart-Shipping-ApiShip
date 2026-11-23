@@ -15,7 +15,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.administrator.order.actions",
@@ -27,7 +30,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.site.checkout",
@@ -37,7 +43,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.address",
@@ -49,7 +58,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.addresses",
@@ -61,7 +73,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.points",
@@ -73,7 +88,11 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core",
+				"plg_radicalmart_shipping_apiship.map"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.points.files",
@@ -85,7 +104,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.tariffs",
@@ -97,7 +119,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		},
 		{
 			"name": "plg_radicalmart_shipping_apiship.fields.webhook",
@@ -109,7 +134,10 @@
 				"defer": true,
 				"type": "module"
 			},
-			"version": "auto"
+			"version": "auto",
+			"dependencies": [
+				"core"
+			]
 		}
 	]
 }

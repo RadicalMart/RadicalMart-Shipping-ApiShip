@@ -10,320 +10,215 @@
 
 "use strict";
 
-import JoomlaAjaxUtil from "../util/ajax.es6";
-import {ElementsUtils} from "../util/elements.es6";
+import JoomlaAjax from "../utils/joomla-ajax.es6";
+import MessagesService from "../utils/messages.es6";
+import {ClassLoaderUtil} from "../utils/class-loader.es6";
+import {ElementsUtil} from "../utils/elements.es6";
+import {EventsUtil} from "../utils/events.es6";
 
-class RadicalMartShippingApiShipAdministratorOrder extends JoomlaAjaxUtil {
-	constructor() {
-		super('RadicalMartShippingApiShipAdministratorOrder');
-	}
+class RadicalMartShippingApiShipAdministratorOrder {
+	initialize = false;
 
 	initialization() {
-		let attribute = 'radicalmart-shipping-apiship-order';
-		this.container = ElementsUtils.getElementByAttribute(attribute, 'container');
-		this.form = this.container.closest('form');
+		if (this.initialize) {
+			return;
+		}
+
+		this.attribute = 'radicalmart-shipping-apiship-order';
+		this.el_container = ElementsUtil.getElementByAttribute(this.attribute, 'container');
+		if (!this.el_container) {
+			return;
+		}
+
+		this.el_form = this.el_container.closest('form');
 		this.options = Joomla.getOptions('plg_radicalmart_shipping_apiship.administrator.order');
-		if (!this.form || !this.options || !this.options.controller) {
+		this.messages = new MessagesService({
+			prefix: 'ApiShip',
+			owner: this,
+			success: ElementsUtil.getElementByAttribute(this.attribute, 'message'),
+			error: ElementsUtil.getElementByAttribute(this.attribute, 'error'),
+			loading: ElementsUtil.getElementByAttribute(this.attribute, 'loading')
+		});
+		if (!this.el_form || !this.options?.controller) {
 			return;
 		}
-		this.controller = this.options.controller;
 
-		this.attribute = attribute;
-		this.message = ElementsUtils.getElementByAttribute(attribute, 'message');
-		this.error = ElementsUtils.getElementByAttribute(attribute, 'error');
-		this.loading = ElementsUtils.getElementByAttribute(attribute, 'loading');
-		this.tariffContainer = ElementsUtils.getElementByAttribute(attribute, 'tariff');
-		this.priceContainer = ElementsUtils.getElementByAttribute(attribute, 'price');
-		this.actionsContainer = ElementsUtils.getElementByAttribute(attribute, 'actions');
+		try {
+			this.ajax = new JoomlaAjax(this.options.controller);
+			this.el_tariff = ElementsUtil.getElementByAttribute(this.attribute, 'tariff');
+			this.el_price = ElementsUtil.getElementByAttribute(this.attribute, 'price');
+			this.el_actions = ElementsUtil.getElementByAttribute(this.attribute, 'actions');
+			this.el_point_id = document.querySelector('[name="jform[shipping][edit][point][id]"]');
+			this.el_address_string = document.querySelector('[name="jform[shipping][edit][address][string]"]');
+			this.getPriceRequest = false;
 
-		this.pointIdField = document.querySelector('[name="jform[shipping][edit][point][id]"]');
-		this.addressStringField = document.querySelector('[name="jform[shipping][edit][address][string]"]');
-		if (this.pointIdField) {
-			let pointsContainer = ElementsUtils.getClosestByAttribute(
-				'radicalmart-shipping-apiship-field-points', 'container', this.pointIdField);
-			if (pointsContainer) {
-				pointsContainer.addEventListener('balloonopen', () => {
-					if (this.tariffContainer) {
-						this.tariffContainer.style.display = 'none';
-					}
-					if (this.priceContainer) {
-						this.priceContainer.style.display = 'none';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = 'none';
-					}
-				})
-				pointsContainer.addEventListener('balloonclose', () => {
-					if (this.tariffContainer) {
-						this.tariffContainer.style.display = '';
-					}
-					if (this.priceContainer) {
-						this.priceContainer.style.display = '';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = '';
-					}
-				})
+			if (this.el_point_id) {
+				let el_points = ElementsUtil.getClosestByAttribute(
+					'radicalmart-shipping-apiship-field-points', 'container', this.el_point_id);
+				if (el_points) {
+					el_points.addEventListener('balloonopen', () => this.toggleDetails(false));
+					el_points.addEventListener('balloonclose', () => this.toggleDetails(true));
+				}
+			} else if (this.el_address_string) {
+				let el_address = ElementsUtil.getClosestByAttribute(
+					'radicalmart-shipping-apiship-field-address', 'container', this.el_address_string);
+				if (el_address) {
+					el_address.addEventListener('address_not_valid', () => this.toggleDetails(false));
+					el_address.addEventListener('address_valid', () => this.toggleDetails(true));
+				}
 			}
-		} else if (this.addressStringField) {
-			let addressContainer = ElementsUtils.getClosestByAttribute(
-				'radicalmart-shipping-apiship-field-address', 'container', this.addressStringField);
-			if (addressContainer) {
-				addressContainer.addEventListener('address_not_valid', () => {
-					if (this.tariffContainer) {
-						this.tariffContainer.style.display = 'none';
-					}
-					if (this.priceContainer) {
-						this.priceContainer.style.display = 'none';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = 'none';
-					}
-				})
-				addressContainer.addEventListener('address_valid', () => {
-					if (this.tariffContainer) {
-						this.tariffContainer.style.display = '';
-					}
-					if (this.priceContainer) {
-						this.priceContainer.style.display = '';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = '';
-					}
-				})
+
+			let el_modal = document.getElementById(this.el_container.getAttribute('data-modal_id'));
+			if (el_modal) {
+				el_modal.addEventListener('show.bs.modal', () => {
+					this.loadTariffs().then();
+				});
 			}
-		}
 
-		this.getPriceRequest = false;
-		let modal_id = this.container.getAttribute('data-modal_id');
-		if (!modal_id) {
-			return;
+			this.initialize = true;
+			EventsUtil.triggerCustomEvent('onRadicalMartShippingApiShipAdministratorOrderAfterInitialization',
+				{instance: this}, document, this.constructor.name);
+		} catch (error) {
+			this.messages.error(error);
 		}
-		let modal = document.getElementById(modal_id);
-		if (!modal) {
-			return;
-		}
+	}
 
-		modal.addEventListener('show.bs.modal', () => {
-			this.loadTariffs().then();
-		})
+	toggleDetails(show) {
+		[this.el_tariff, this.el_price, this.el_actions].forEach((el_element) => {
+			if (el_element) {
+				el_element.style.display = (show) ? '' : 'none';
+			}
+		});
 	}
 
 	async loadTariffs() {
-		let tariffField = document.querySelector('[name="jform[shipping][edit][tariff][id]"]'),
-			canBeLoaded = false;
-		if (!tariffField) {
+		if (!this.initialize) {
 			return;
 		}
 
-		let tariffFieldContainer = ElementsUtils.getClosestByAttribute(
-			'radicalmart-shipping-apiship-field-tariffs', 'container', tariffField);
-		if (!tariffFieldContainer) {
+		let el_tariff = document.querySelector('[name="jform[shipping][edit][tariff][id]"]'),
+			el_container = ElementsUtil.getClosestByAttribute(
+				'radicalmart-shipping-apiship-field-tariffs', 'container', el_tariff),
+			field = ClassLoaderUtil.getInstance('RadicalMartShippingApiShipFieldTariffs', el_container);
+		if (!field?.initialize) {
 			return;
 		}
 
-		await new Promise((resolve) => {
-			let attempts = 0;
-			let interval = setInterval(() => {
-				attempts++;
-				if (tariffFieldContainer.FieldClass || attempts > 6) {
-					clearInterval(interval);
-					resolve();
-				}
-			}, 10);
-		});
-
-		if (!tariffFieldContainer.FieldClass) {
-			return;
-		}
-		let tariffFieldClass = tariffFieldContainer.FieldClass;
-
-		if (this.pointIdField) {
-			if (this.pointIdField.value && parseInt(this.pointIdField.value) > 0) {
-				canBeLoaded = true;
-			}
-		} else if (this.addressStringField) {
-			if (this.addressStringField.value && this.addressStringField !== '') {
-				canBeLoaded = true;
-			}
-		}
-
+		let canBeLoaded = (this.el_point_id)
+			? parseInt(this.el_point_id.value, 10) > 0
+			: !!this.el_address_string?.value;
 		if (!canBeLoaded) {
-			if (this.tariffContainer) {
-				this.tariffContainer.style.display = 'none';
-			}
-			if (this.priceContainer) {
-				this.priceContainer.style.display = 'none';
-			}
-			if (this.actionsContainer) {
-				this.actionsContainer.style.display = 'none';
-			}
-			if (parseInt(tariffField.value) > 0) {
-				tariffField.value = 0;
-			}
+			this.toggleDetails(false);
+			el_tariff.value = '0';
+
 			return;
 		}
-		if (this.error) {
-			this.error.style.display = 'none';
-		}
-		if (this.message) {
-			this.message.style.display = 'none';
-		}
-		if (this.loading) {
-			this.loading.style.display = '';
-		}
 
-		await tariffFieldClass.loadList();
-		if (this.getPriceRequest === false && this.loading) {
-			this.loading.style.display = 'none';
-		}
-		if (this.tariffContainer) {
-			this.tariffContainer.style.display = '';
+		this.messages.clean();
+		this.messages.loading();
+
+		try {
+			await field.loadList();
+			if (this.el_tariff) {
+				this.el_tariff.style.display = '';
+			}
+		} catch (error) {
+			this.messages.error(error);
+		} finally {
+			if (!this.getPriceRequest) {
+				this.messages.loading(false);
+			}
 		}
 	}
 
-	getShippingPrice() {
-		return new Promise((resolve, reject) => {
-			this.getPriceRequest = true;
-			if (this.loading) {
-				this.loading.style.display = '';
-			}
-			if (this.priceContainer) {
-				this.priceContainer.style.display = 'none';
-			}
-			if (this.actionsContainer) {
-				this.actionsContainer.style.display = 'none';
-			}
-			let formData = new FormData(this.form);
+	async getShippingPrice() {
+		this.getPriceRequest = true;
+		this.messages.clean();
+		this.messages.loading();
+		if (this.el_price) {
+			this.el_price.style.display = 'none';
+		}
+		if (this.el_actions) {
+			this.el_actions.style.display = 'none';
+		}
+
+		try {
+			let formData = new FormData(this.el_form);
 			formData.set('jform[shipping][recalculate_price]', '1');
-			document.querySelectorAll('[name*="jform[shipping][edit]"]').forEach((input) => {
-				let name = input.getAttribute('name').replace('[edit]', '');
-				formData.set(name, input.value);
+			document.querySelectorAll('[name*="jform[shipping][edit]"]').forEach((el_input) => {
+				formData.set(el_input.name.replace('[edit]', ''), el_input.value);
 			});
 
-			this.sendAjax('getAdministratorShippingPrice', formData, true).then((response) => {
-				this.getPriceRequest = false;
-				if (this.loading) {
-					this.loading.style.display = 'none';
+			let response = await this.ajax.sendAjax('getAdministratorShippingPrice', formData),
+				price_base = parseFloat(response.price.base),
+				price_recipient = parseFloat(response.price.recipient),
+				is_recipient_payment = response.price.is_recipient_payment,
+				hasPrice = (is_recipient_payment) ? price_recipient > 0 : price_base > 0;
+
+			document.querySelector('[name="jform[shipping][edit][price][base]"]').value = price_base;
+			document.querySelector('[name="jform[shipping][edit][price][recipient]"]').value = price_recipient;
+			if (is_recipient_payment) {
+				document.querySelector('[name="jform[shipping][edit][price][update]"]').checked = true;
+			}
+
+			if (!hasPrice) {
+				if (response.message) {
+					this.messages.success(response.message, false, 0, false);
+				}
+				if (response.error) {
+					this.messages.error(response.error);
 				}
 
-				let price_base = parseFloat(response.price.base),
-					price_recipient = parseFloat(response.price.recipient),
-					is_recipient_payment = (response.price.is_recipient_payment);
+				return response;
+			}
 
-				document.querySelector('[name="jform[shipping][edit][price][base]"]').value = price_base;
-				document.querySelector('[name="jform[shipping][edit][price][recipient]"]').value = price_recipient;
-				if (is_recipient_payment) {
-					document.querySelector('[name="jform[shipping][edit][price][update]"]').checked = true;
-					document.querySelector('[name="jform[shipping][edit][price][update]"]')
-						.setAttribute('checked', '');
+			if (this.el_price) {
+				let el_base = ElementsUtil.getElementByAttribute(this.attribute, 'price_base', this.el_price),
+					el_recipient = ElementsUtil.getElementByAttribute(this.attribute, 'price_recipient', this.el_price);
+				if (el_base) {
+					el_base.style.display = (is_recipient_payment) ? 'none' : '';
 				}
+				if (el_recipient) {
+					el_recipient.style.display = (is_recipient_payment) ? '' : 'none';
+				}
+				this.el_price.style.display = '';
+			}
+			if (this.el_actions) {
+				this.el_actions.style.display = '';
+			}
 
-				let hasPrice = false;
-				if (is_recipient_payment && price_recipient > 0) {
-					hasPrice = true;
-				} else if (!is_recipient_payment && price_base > 0) {
-					hasPrice = true;
-				}
+			return response;
+		} catch (error) {
+			this.messages.error(error);
 
-				if (!hasPrice) {
-					if (this.priceContainer) {
-						this.priceContainer.style.display = 'none';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = 'none';
-					}
-					if (this.message && response.message && response.message !== '') {
-						this.message.style.display = '';
-						this.message.innerHTML = response.message;
-					}
-					if (this.error && response.error && response.error !== '') {
-						this.error.style.display = '';
-						this.error.innerHTML = response.error;
-					}
-				} else {
-					if (this.priceContainer) {
-						let priceBaseContainer = ElementsUtils.getElementByAttribute(this.attribute,
-							'price_base', this.priceContainer);
-						if (priceBaseContainer) {
-							priceBaseContainer.style.display = (is_recipient_payment) ? 'none' : '';
-						}
-
-						let priceRecipientContainer = ElementsUtils.getElementByAttribute(this.attribute,
-							'price_recipient', this.priceContainer);
-						if (priceRecipientContainer) {
-							priceRecipientContainer.style.display = (!is_recipient_payment) ? 'none' : '';
-						}
-
-						this.priceContainer.style.display = '';
-					}
-					if (this.actionsContainer) {
-						this.actionsContainer.style.display = '';
-					}
-					if (this.error) {
-						this.error.style.display = 'none';
-					}
-					if (this.message) {
-						this.message.style.display = 'none';
-					}
-				}
-				resolve(response);
-			}).catch((e) => {
-				this.getPriceRequest = false;
-				if (this.loading) {
-					this.loading.style.display = 'none';
-				}
-
-				let error = (e.message) ? e.message : 'AJAX Error';
-				if (this.error) {
-					this.error.style.display = '';
-					this.error.innerHTML = error;
-				}
-				if (this.priceContainer) {
-					this.priceContainer.style.display = 'none';
-				}
-				if (this.actionsContainer) {
-					this.actionsContainer.style.display = 'none';
-				}
-				console.error(error);
-				reject(error);
-			})
-		});
+			return null;
+		} finally {
+			this.getPriceRequest = false;
+			this.messages.loading(false);
+		}
 	}
 
 	setValues(save = false) {
 		let updatePrice = document.querySelector('[name="jform[shipping][edit][price][update]"]').checked;
-		document.querySelectorAll('[name*="jform[shipping][edit]"]').forEach((edit) => {
-			let editName = edit.getAttribute('name');
-
-			if (editName === 'jform[shipping][edit][price][base]' && !updatePrice) {
+		document.querySelectorAll('[name*="jform[shipping][edit]"]').forEach((el_edit) => {
+			let name = el_edit.name;
+			if (name === 'jform[shipping][edit][price][base]' && !updatePrice) {
 				return;
 			}
 
-			let sourceName = editName.replace('[edit]', ''),
-				source = document.querySelector('[name="' + sourceName + '"]');
-
-			if (source) {
-				source.value = edit.value;
+			let el_source = document.querySelector('[name="' + name.replace('[edit]', '') + '"]');
+			if (el_source) {
+				el_source.value = el_edit.value;
 			}
 		});
 
-		if (save) {
-			Joomla.sendForm('order.apply');
-		} else {
-			Joomla.sendForm('order.reload');
-		}
+		Joomla.sendForm((save) ? 'order.apply' : 'order.reload');
 	}
 }
 
-window.RadicalMartShippingApiShipAdministratorOrderClass = null;
-window.RadicalMartShippingApiShipAdministratorOrder = () => {
-	if (window.RadicalMartShippingApiShipAdministratorOrderClass === null) {
-		window.RadicalMartShippingApiShipAdministratorOrderClass = new RadicalMartShippingApiShipAdministratorOrder();
-	}
-	return window.RadicalMartShippingApiShipAdministratorOrderClass;
-}
-
+// Loader
+/** @type {RadicalMartShippingApiShipAdministratorOrder} */
+let instance = ClassLoaderUtil.toWindow(RadicalMartShippingApiShipAdministratorOrder);
 document.addEventListener('DOMContentLoaded', () => {
-	window.RadicalMartShippingApiShipAdministratorOrder().initialization();
+	instance.initialization();
 });

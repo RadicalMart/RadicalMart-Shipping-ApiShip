@@ -66,29 +66,42 @@ if (!empty($map_key))
 	$document = Factory::getApplication()->getDocument();
 	$assets   = $document->getWebAssetManager();
 	$assets->getRegistry()
-		->addExtensionRegistryFile('plg_radicalmart_shipping_apiship');
+			->addExtensionRegistryFile('plg_radicalmart_shipping_apiship');
 
 	$assets->registerAndUseScript('plg_radicalmart_shipping_apiship.map',
-		'//api-maps.yandex.ru/2.1/?lang=ru-RU&apikey=' . $map_key)
-		->useScript('plg_radicalmart_shipping_apiship.fields.points')
-		->addInlineStyle('
+			'https://api-maps.yandex.ru/v3/?lang=ru_RU&apikey=' . rawurlencode($map_key))
+			->useScript('plg_radicalmart_shipping_apiship.fields.points')
+			->addInlineStyle('
 		#' . $id . '_map {
+			position: relative;
+			z-index: 0;
 			width: 100%;
 			height: 400px;
 			background: #e5e5e5;
 		}
-		#' . $id . ' [class*="gotoymaps"],
-		#' . $id . ' [class*="gototech"] {
-			display: none !important;
+		#' . $id . ' .apiship-map-marker img {
+			display: block;
+			max-width: none;
 		}
-		#' . $id . ' ymaps[class*="-image"] {
-			background-repeat: no-repeat !important;
-		}
+		#' . $id . ' .apiship-map-marker,
+		#' . $id . ' .apiship-map-cluster,
 		#' . $id . ' [radicalmart-shipping-apiship-field-points="select"] {
 			cursor: pointer;
 		}
-		#' . $id . ' ymaps[class*="-float-button"] {
-			max-width: inherit !important;
+		#' . $id . ' .apiship-map-cluster {
+			display: grid;
+			place-items: center;
+			background-size: 100% 100%;
+			color: #ffffff;
+			font-weight: 700;
+		}
+		#' . $id . ' [radicalmart-shipping-apiship-field-points="panel"] {
+			position: absolute;
+			inset: 0;
+			z-index: 2;
+			overflow: auto;
+			background: var(--body-bg, #ffffff);
+			padding: 16px;
 		}
 	');
 
@@ -97,28 +110,27 @@ if (!empty($map_key))
 	{
 		$offset         = ($size / 2) * -1;
 		$clusterIcons[] = [
-			'size'   => [$size, $size],
-			'offset' => [$offset, $offset],
+				'size'   => [$size, $size],
+				'offset' => [$offset, $offset],
 		];
 	}
 
 	$document->addScriptOptions($id, [
-		'id'            => $id,
-		'name'          => $name,
-		'context'       => (!empty($context)) ? $context : 'com_radicalmart.order',
-		'order_id'      => (!empty($order_id)) ? $order_id : 'com_radicalmart.order_id',
-		'value'         => $value,
-		'shipping'      => $shipping,
-		'providers'     => $shippingParams->get('providers', []),
-		'markers'       => ApiShip::getMapMarkers(),
-		'markerPreset'  => [
-			'size'   => [32, 42],
-			'offset' => [-16, -42],
-		],
-		'clusterPreset' => [
-			'preset' => 'islands#invertedNightClusterIcons',
-			'icons'  => $clusterIcons
-		],
+			'id'            => $id,
+			'name'          => $name,
+			'context'       => (!empty($context)) ? $context : 'com_radicalmart.order',
+			'order_id'      => (!empty($order_id)) ? $order_id : 0,
+			'value'         => $value,
+			'shipping'      => $shipping,
+			'providers'     => $shippingParams->get('providers', []),
+			'markers'       => ApiShip::getMapMarkers(),
+			'markerPreset'  => [
+					'size'   => [32, 42],
+					'offset' => [-16, -42],
+			],
+			'clusterPreset' => [
+					'icons' => $clusterIcons
+			],
 	]);
 }
 ?>
@@ -142,39 +154,49 @@ if (!empty($map_key))
 				</div>
 				<div id="<?php echo $id . '_map'; ?>" radicalmart-shipping-apiship-field-points="map"
 					 class="border-1"></div>
+				<div radicalmart-shipping-apiship-field-points="panel" style="display: none">
+					<div class="text-end mb-3">
+						<button type="button" class="btn btn-outline-secondary btn-sm"
+								radicalmart-shipping-apiship-field-points="panel_close">
+							<?php echo Text::_('JCLOSE'); ?>
+						</button>
+					</div>
+					<div radicalmart-shipping-apiship-field-points="panel_items"></div>
+				</div>
 			</div>
 
 			<div class="mb-3">
 				<?php
 				$attributes = [
-					'id'          => $id . '_display',
-					'name'        => $name . '[display]',
-					'type'        => 'text',
-					'value'       => (!empty($value['display'])) ? $value['display'] : '',
-					'readonly'    => 'true',
-					'class'       => 'form-control readonly',
-					'placeholder' => (!empty($hint)) ? $hint : '',
+						'id'          => $id . '_display',
+						'name'        => $name . '[display]',
+						'type'        => 'text',
+						'value'       => (!empty($value['display'])) ? $value['display'] : '',
+						'readonly'    => 'true',
+						'class'       => 'form-control readonly',
+						'placeholder' => (!empty($hint)) ? $hint : '',
 
-					'radicalmart-shipping-apiship-field-points' => 'input_display',
+						'radicalmart-shipping-apiship-field-points' => 'input_display',
 				];
 				?>
 				<div class="input-group mb-3">
 					<span class="input-group-text">
 						<span class="icon-check text-success"></span>
 					</span>
-					<input <?php echo ArrayHelper::toString($attributes); ?>>
+					<input aria-label="<?php echo Text::_('PLG_RADICALMART_SHIPPING_APISHIP_POINT'); ?>"
+							<?php echo ArrayHelper::toString($attributes); ?>>
 				</div>
 
 				<?php foreach (['id', 'title', 'address', 'latitude', 'longitude', 'countryCode', 'providerKey'] as $key)
 				{
 					$attributes = [
-						'id'       => $id . '_' . $key,
-						'name'     => $name . '[' . $key . ']',
-						'type'     => 'hidden',
-						'value'    => (!empty($value[$key])) ? $value[$key] : '',
-						'readonly' => 'true',
+							'id'       => $id . '_' . $key,
+							'name'     => $name . '[' . $key . ']',
+							'type'     => 'hidden',
+							'value'    => (!empty($value[$key])) ? $value[$key] : '',
+							'readonly' => 'true',
 
-						'radicalmart-shipping-apiship-field-points' => 'input_' . $key,
+							'radicalmart-shipping-apiship-field-points' => 'input_' . $key,
 					];
 
 					if ($key === 'address')
