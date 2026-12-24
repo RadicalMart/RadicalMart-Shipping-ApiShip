@@ -2,7 +2,7 @@
 /*
  * @package     RadicalMart Shipping ApiShip Plugin
  * @subpackage  plg_radicalmart_shipping_apiship
- * @version     __DEPLOY_VERSION__
+ * @version     1.1.0
  * @author      RadicalMart Team - radicalmart.ru
  * @copyright   Copyright (c) 2026 RadicalMart. All rights reserved.
  * @license     GNU/GPL license: https://www.gnu.org/copyleft/gpl.html
@@ -147,7 +147,7 @@ class DaDataHelper
 	 */
 	protected static function parseResponse(Response $response): Registry
 	{
-		$body = $response->body;
+		$body = (string) $response->getBody();
 
 		if (empty($body))
 		{

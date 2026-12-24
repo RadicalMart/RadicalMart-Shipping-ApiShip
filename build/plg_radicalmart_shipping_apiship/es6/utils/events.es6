@@ -1,7 +1,7 @@
 /*
  * @package     RadicalMart Package
  * @subpackage  com_radicalmart
- * @version     __DEPLOY_VERSION__
+ * @version     1.1.0
  * @author      RadicalMart Team - radicalmart.ru
  * @copyright   Copyright (c) 2026 RadicalMart. All rights reserved.
  * @license     GNU/GPL license: https://www.gnu.org/copyleft/gpl.html
